@@ -627,6 +627,11 @@
 
     function applyLivePayload(payload, forceRender = false) {
         if (!payload || typeof payload !== "object") return false;
+        const todayStr = (typeof getLocalDateStr === "function") ? getLocalDateStr() : new Date().toLocaleDateString("sv-SE");
+        if (payload.date && todayStr && payload.date < todayStr) {
+            // 어제 또는 과거 날짜의 실시간 잔여 데이터는 새 날의 현재 경기 화면에 복원하지 않음
+            return false;
+        }
         if (!forceRender && payload.timestamp && payload.timestamp <= lastAppliedTimestamp) {
             return false;
         }
@@ -641,12 +646,7 @@
         try {
             if (payload.date) {
                 const dateEl = document.getElementById("datePicker");
-                const todayStr = (typeof getLocalDateStr === "function") ? getLocalDateStr() : "";
-                const isPastDate = Boolean(todayStr && payload.date < todayStr);
-                // 진행자(host) 모드일 때 과거 날짜로 진행자의 오늘 날짜를 덮어쓰지 않음
-                if (currentRole === "host" && isPastDate) {
-                    // 과거 날짜 덮어쓰기 무시 (오늘 날짜 유지)
-                } else if (dateEl && dateEl.value !== payload.date) {
+                if (dateEl && dateEl.value !== payload.date) {
                     dateEl.value = payload.date;
                 }
             }
@@ -811,6 +811,7 @@
     }
 
     async function fetchLatestLiveState(forceRender = false) {
+        const todayStr = (typeof getLocalDateStr === "function") ? getLocalDateStr() : new Date().toLocaleDateString("sv-SE");
         // 1) Supabase DB에서 먼저 조회 (0.05초)
         if (sbClient) {
             try {
@@ -822,6 +823,10 @@
 
                 if (!error && data) {
                     sbAvailable = true;
+                    const serverDate = (data.state_json && data.state_json.date) || data.match_date;
+                    if (serverDate && todayStr && serverDate < todayStr) {
+                        return false;
+                    }
                     if (data.state_json && Object.keys(data.state_json).length > 0) {
                         applyLivePayload(data.state_json, forceRender);
                         return true;
@@ -837,6 +842,9 @@
                 const json = await res.json();
                 if (json && json.success && json.liveData) {
                     const parsed = typeof json.liveData === "string" ? JSON.parse(json.liveData) : json.liveData;
+                    if (parsed && parsed.date && todayStr && parsed.date < todayStr) {
+                        return false;
+                    }
                     applyLivePayload(parsed, forceRender);
                     return true;
                 }
@@ -1357,11 +1365,14 @@
                         const hasLocalActive = typeof resultsByTeam !== "undefined" && resultsByTeam.size > 0;
                         const todayStr = (typeof getLocalDateStr === 'function') ? getLocalDateStr() : new Date().toLocaleDateString('sv-SE');
                         const serverDate = data.state_json.date || data.match_date;
+                        const isStalePastMatch = Boolean(serverDate && todayStr && serverDate < todayStr);
 
-                        if (currentRole === "viewer") {
+                        if (isStalePastMatch) {
+                            console.info(`[Live] 지난 날짜(${serverDate})의 실시간 잔여 데이터는 무시하고 오늘(${todayStr}) 새 경기로 시작합니다.`);
+                        } else if (currentRole === "viewer") {
                             applyLivePayload(data.state_json, true);
                         } else if (currentRole === "host") {
-                            // 진행자 모드: 브라우저가 꺼졌다가 다시 켜졌을 때 클라우드 DB 상태를 팝업 없이 깔끔하게 자동 복원!
+                            // 진행자 모드: 오늘 진행 중인 경기가 클라우드 DB에 있을 때만 자동 복원
                             if (!hasLocalActive) {
                                 applyLivePayload(data.state_json, true);
                                 showLiveToast(`⚡ 클라우드 DB의 [${serverDate}] 경기 진행 상태를 자동으로 이어서 복원했습니다.`);
