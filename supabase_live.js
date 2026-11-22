@@ -1305,9 +1305,10 @@
                     if (bodyObj && bodyObj.fullData && bodyObj.results && sbClient) {
                         const fullObj = typeof bodyObj.fullData === "string" ? JSON.parse(bodyObj.fullData) : bodyObj.fullData;
                         const meta = fullObj.metadata || {};
+                        const matchTitle = meta.title || "대덕밸리동호회 금요리그";
                         sbClient.from("tournaments").upsert({
                             match_date: bodyObj.date || meta.date,
-                            title: meta.title || "대덕밸리동호회 금요리그",
+                            title: matchTitle,
                             groups_count: Number(meta.groupsCount || 4),
                             match_format: meta.matchFormat || "bo3",
                             results_summary: bodyObj.results,
@@ -1315,6 +1316,17 @@
                             updated_at: new Date().toISOString()
                         }, { onConflict: "match_date" }).then(() => {
                             showLiveToast("⚡ Supabase DB 및 구글 시트에 대회 결과가 이중 저장되었습니다!");
+                            // 메모리 대시보드 캐시 무효화 & 정규 금요리그면 백그라운드에서 대시보드 통계 자동 재계산!
+                            if (typeof window.invalidateDashboardCache === "function") {
+                                window.invalidateDashboardCache();
+                            }
+                            if (!matchTitle.includes("번외경기") && !matchTitle.includes("테스트") && !matchTitle.includes("시뮬레이션")) {
+                                setTimeout(() => {
+                                    if (typeof window.syncDashboardData === "function") {
+                                        window.syncDashboardData(true);
+                                    }
+                                }, 1800);
+                            }
                         }).catch(() => {});
                     }
                 } catch (_) {}

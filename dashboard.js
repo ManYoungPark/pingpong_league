@@ -394,9 +394,15 @@ function extractValidFridayTourneyList(rawList) {
     return { tourneyList, signature, remoteCacheKeys };
 }
 
+window.invalidateDashboardCache = function () {
+    dashAnalytics = null;
+};
+
 async function initOrRenderDashboard() {
     if (dashAnalytics) {
         renderAllDashboardViews();
+        // 백그라운드에서 새 대회가 저장되었는지 가볍게 확인
+        await syncDashboardData(false);
         return;
     }
     // 1. 사전 계산된 통계(stats_cache.js 또는 localStorage)가 있으면 재계산 없이 0.01초 만에 즉시 표시!
@@ -423,23 +429,46 @@ async function syncDashboardData(forceRefresh = false) {
             setDashSyncStatus("통계를 불러오는 중입니다…", true);
         }
 
-        // [구조 0 - 초고속 Supabase DB] Supabase pingpong_stats_cache 가 활성화되어 있으면 0.05초 만에 즉시 로드
+        let needsRebuild = forceRefresh;
+        let sbLatestSignature = "";
+
+        // [구조 0 - 초고속 Supabase DB] stats_cache 와 tournaments 최신 서명(signature)을 동시 비교!
         if (!forceRefresh && window.pingpongSupabase) {
             try {
-                const { data: sbRow, error: sbErr } = await window.pingpongSupabase
-                    .from("stats_cache")
-                    .select("stats_json, updated_at")
-                    .eq("id", "main")
-                    .maybeSingle();
-                if (!sbErr && sbRow && sbRow.stats_json) {
+                const [cacheRes, tourneyRes] = await Promise.all([
+                    window.pingpongSupabase
+                        .from("stats_cache")
+                        .select("signature, stats_json, updated_at")
+                        .eq("id", "main")
+                        .maybeSingle(),
+                    window.pingpongSupabase
+                        .from("tournaments")
+                        .select("match_date, title")
+                ]);
+
+                if (!tourneyRes.error && Array.isArray(tourneyRes.data) && tourneyRes.data.length > 0) {
+                    const mapped = tourneyRes.data.map(r => ({ date: r.match_date, title: r.title }));
+                    const { signature } = extractValidFridayTourneyList(mapped);
+                    sbLatestSignature = signature;
+                }
+
+                const sbRow = !cacheRes.error ? cacheRes.data : null;
+                if (sbRow && sbRow.stats_json) {
                     const restoredSb = deserializeDashAnalytics(sbRow.stats_json);
-                    if (restoredSb && restoredSb.tourneyCount > 0) {
+                    const cachedSig = sbRow.signature || (restoredSb ? restoredSb.signature : "");
+                    const isUpToDate = !sbLatestSignature || cachedSig === sbLatestSignature;
+
+                    if (restoredSb && restoredSb.tourneyCount > 0 && isUpToDate) {
                         if (!restoredSb.updatedAt && sbRow.updated_at) restoredSb.updatedAt = sbRow.updated_at;
                         dashAnalytics = restoredSb;
                         savePrecomputedAnalyticsLocal(dashAnalytics, dashAnalytics.signature);
                         renderAllDashboardViews();
                         setDashSyncStatus(`통계 업데이트 완료 · 정규 ${dashAnalytics.tourneyCount}개 대회`, false);
                         return;
+                    } else if (sbLatestSignature && cachedSig !== sbLatestSignature) {
+                        // 새 금요리그가 저장되어 stats_cache가 구버전임 → 자동으로 서버 재계산 트리거!
+                        needsRebuild = true;
+                        setDashSyncStatus("새 금요리그 결과를 반영하여 통계를 자동 업데이트하는 중입니다…", true);
                     }
                 }
             } catch (_) {}
@@ -447,7 +476,7 @@ async function syncDashboardData(forceRefresh = false) {
 
         // [구조 2 - 핵심] 구글 서버(Google Apps Script)에 저장된 통계(getStats) 또는 서버 재계산(rebuildStats) 요청
         try {
-            const serverAction = forceRefresh ? "rebuildStats" : "getStats";
+            const serverAction = needsRebuild ? "rebuildStats" : "getStats";
             const serverRes = await fetch(`${DASH_GAS_URL}?action=${serverAction}`);
             const serverData = await serverRes.json();
 
@@ -467,8 +496,8 @@ async function syncDashboardData(forceRefresh = false) {
                         }, { onConflict: "id" }).catch(() => {});
                     }
                     renderAllDashboardViews();
-                    const modeLabel = forceRefresh
-                        ? "통계 새로고침 완료 (서버에서 다시 계산하고 저장함)"
+                    const modeLabel = needsRebuild
+                        ? "통계 자동 업데이트 완료 (최신 금요리그 반영)"
                         : (serverData.fromServerCache ? "통계 업데이트 완료" : "통계 업데이트 완료 (서버에서 새로 계산함)");
                     setDashSyncStatus(`${modeLabel} · 정규 ${dashAnalytics.tourneyCount}개 대회`, false);
                     return;
@@ -567,8 +596,18 @@ async function syncDashboardData(forceRefresh = false) {
         dashAnalytics.signature = signature;
         dashAnalytics.updatedAt = new Date().toISOString(); // 방금 실제로 계산한 시각
 
-        // 재계산된 결과를 로컬 캐시 및 구글 드라이브에 저장 (다음 접속자들은 재계산 없이 바로 조회!)
+        // 재계산된 결과를 로컬 캐시, Supabase stats_cache 및 구글 드라이브에 저장 (다음 접속자들은 재계산 없이 바로 조회!)
         savePrecomputedAnalyticsLocal(dashAnalytics, signature);
+        if (window.pingpongSupabase) {
+            window.pingpongSupabase.from("stats_cache").upsert({
+                id: "main",
+                signature: signature || "",
+                tourney_count: dashAnalytics.tourneyCount || 0,
+                total_matches: dashAnalytics.totalMatches || 0,
+                stats_json: serializeDashAnalytics(dashAnalytics),
+                updated_at: dashAnalytics.updatedAt
+            }, { onConflict: "id" }).catch(() => {});
+        }
         if (!remoteCacheKeys.has(expectedCacheRowKey) || forceRefresh) {
             savePrecomputedAnalyticsToDrive(dashAnalytics, signature);
         }
