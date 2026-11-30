@@ -54,6 +54,8 @@ export function BracketTreeView({
     return r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
   };
   const [zoom, setZoom] = useState<number>(computeDefaultZoom);
+  const zoomRef = useRef<number>(zoom);
+  zoomRef.current = zoom;
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
   const [pinnedEntryId, setPinnedEntryId] = useState<string | null>(null);
@@ -66,6 +68,80 @@ export function BracketTreeView({
     setPinnedEntryId(null);
     setTreeSearch('');
   }, [r1Count, rounds[0]?.matches[0]?.slot1?.entry?.id]);
+
+  // 모바일 두 손가락 핀치 줌 (사진 앱처럼 손가락 중심 기준으로 부드럽게 확대/축소)
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    let pinch: {
+      startDist: number;
+      startZoom: number;
+      contentX: number;
+      contentY: number;
+    } | null = null;
+
+    const getTouchDist = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const [t1, t2] = [e.touches[0], e.touches[1]];
+        const rect = el.getBoundingClientRect();
+        const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
+        const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
+        const curZoom = zoomRef.current;
+        pinch = {
+          startDist: Math.max(10, getTouchDist(t1, t2)),
+          startZoom: curZoom,
+          contentX: (el.scrollLeft + midX) / curZoom,
+          contentY: (el.scrollTop + midY) / curZoom,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinch) {
+        e.preventDefault();
+        const [t1, t2] = [e.touches[0], e.touches[1]];
+        const dist = getTouchDist(t1, t2);
+        const rawZoom = pinch.startZoom * (dist / pinch.startDist);
+        const nextZoom = Math.min(1.5, Math.max(0.35, Math.round(rawZoom * 100) / 100));
+
+        const rect = el.getBoundingClientRect();
+        const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
+        const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
+        const cx = pinch.contentX;
+        const cy = pinch.contentY;
+
+        zoomRef.current = nextZoom;
+        setZoom(nextZoom);
+
+        requestAnimationFrame(() => {
+          el.scrollLeft = Math.max(0, cx * nextZoom - midX);
+          el.scrollTop = Math.max(0, cy * nextZoom - midY);
+        });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinch = null;
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [isFullscreen]);
 
   // 현재 본선 트리에 배치된 모든 선수와 각 선수의 라운드별 경기·상대 이력 인덱싱
   const playerMap = useMemo(() => {
@@ -342,7 +418,7 @@ export function BracketTreeView({
           )}
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.1).toFixed(2)))}
               className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
               title="축소"
             >
@@ -352,7 +428,7 @@ export function BracketTreeView({
               {Math.round(zoom * 100)}%
             </span>
             <button
-              onClick={() => setZoom((z) => Math.min(1.15, +(z + 0.1).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
               className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
               title="확대"
             >
@@ -567,9 +643,10 @@ export function BracketTreeView({
         </div>
       )}
 
-      {/* Scrollable Bracket Canvas */}
+      {/* Scrollable Bracket Canvas (1손가락 스크롤 + 2손가락 핀치 줌) */}
       <div
         ref={scrollRef}
+        style={{ touchAction: 'pan-x pan-y' }}
         className={`overflow-x-auto overflow-y-auto p-3 md:p-4 bg-slate-50/40 ${
           isFullscreen ? 'flex-1' : 'max-h-[75vh]'
         }`}
