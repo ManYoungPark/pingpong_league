@@ -1,10 +1,11 @@
 // v2/app/src/components/club/ClubRoundRobinMatrix.tsx
 // 동호회 리그전 전용 N×N 풀리그 크로스 테이블 (4~7명 1조에 최적화 · 기존 index.html 테이블 방식 + 동률 판정 계승)
 
-import { Info } from 'lucide-react';
+import { Info, UserPlus } from 'lucide-react';
 import {
   computeGroupStandings,
   type GroupMatchScore,
+  type RawEntry,
   type RawGroup,
   type TieBreakReason,
 } from '../../core/tournamentEngine';
@@ -15,8 +16,11 @@ interface ClubRoundRobinMatrixProps {
   group: RawGroup;
   scores: Record<string, GroupMatchScore>;
   manualRanks?: Record<string, number>;
+  canEditRoster?: boolean;
   onOpenScoreModal: (target: ScoreModalTarget) => void;
   onOpenTieBreak?: (target: TieBreakModalTarget) => void;
+  onClickPlayer?: (groupNo: number, entry: RawEntry) => void;
+  onAddPlayerToGroup?: (groupNo: number) => void;
 }
 
 const TIE_BADGE_SHORT: Record<Exclude<TieBreakReason, 'TIE'>, string> = {
@@ -29,8 +33,11 @@ export function ClubRoundRobinMatrix({
   group,
   scores,
   manualRanks,
+  canEditRoster = false,
   onOpenScoreModal,
   onOpenTieBreak,
+  onClickPlayer,
+  onAddPlayerToGroup,
 }: ClubRoundRobinMatrixProps) {
   const n = group.entries.length;
   const upperCut = Math.round(n / 2); // 4명->2, 5명->3, 6명->3
@@ -67,15 +74,27 @@ export function ClubRoundRobinMatrix({
           )}
         </div>
 
-        <span
-          className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
-            isComplete
-              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-              : 'bg-white text-slate-500 border border-slate-200'
-          }`}
-        >
-          {isComplete ? '✓ 완료' : `${completedCount}/${totalMatches}경기`}
-        </span>
+        <div className="flex items-center gap-1.5">
+          {canEditRoster && onAddPlayerToGroup && (
+            <button
+              type="button"
+              onClick={() => onAddPlayerToGroup(group.groupNo)}
+              className="h-6 px-2 rounded-md bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black inline-flex items-center gap-1 transition"
+              title={`${group.groupNo}조에 대기 회원 또는 게스트 추가`}
+            >
+              <UserPlus className="w-3 h-3" /> 추가
+            </button>
+          )}
+          <span
+            className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
+              isComplete
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                : 'bg-white text-slate-500 border border-slate-200'
+            }`}
+          >
+            {isComplete ? '✓ 완료' : `${completedCount}/${totalMatches}경기`}
+          </span>
+        </div>
       </div>
 
       {/* N×N 크로스 매트릭스 테이블 (자기 세트 점수만 깔끔하게 표시!) */}
@@ -114,18 +133,36 @@ export function ClubRoundRobinMatrix({
 
               return (
                 <tr key={`row-${rowEntry.id}`} className="hover:bg-slate-50/50">
-                  {/* 좌측 고정 선수명 셀 (1. 2. 번호 제거) */}
+                  {/* 좌측 고정 선수명 셀 (임원 모드 시 클릭하여 조 이동 / 대기 명단 제외) */}
                   <td className="py-2 px-2.5 border-r border-slate-200 sticky left-0 bg-white z-10">
-                    <div className="flex items-baseline gap-1">
-                      <span className="font-black text-slate-900 whitespace-nowrap">
-                        {rowEntry.name}
-                      </span>
-                      {rowEntry.grade && (
-                        <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
-                          {rowEntry.grade}
+                    {canEditRoster && onClickPlayer ? (
+                      <button
+                        type="button"
+                        onClick={() => onClickPlayer(group.groupNo, rowEntry)}
+                        className="flex items-baseline gap-1 text-left group hover:text-indigo-700 transition cursor-pointer"
+                        title="클릭하여 다른 조로 이동 또는 대기 명단으로 빼기"
+                      >
+                        <span className="font-black text-slate-900 group-hover:text-indigo-700 group-hover:underline whitespace-nowrap">
+                          {rowEntry.name}
                         </span>
-                      )}
-                    </div>
+                        {rowEntry.grade && (
+                          <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
+                            {rowEntry.grade}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <div className="flex items-baseline gap-1">
+                        <span className="font-black text-slate-900 whitespace-nowrap">
+                          {rowEntry.name}
+                        </span>
+                        {rowEntry.grade && (
+                          <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
+                            {rowEntry.grade}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
 
                   {/* 교차 점수 셀 — 자기 점수만 표시 (예: 3 / 2) */}

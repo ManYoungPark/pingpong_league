@@ -36,6 +36,7 @@ import {
   clubLeagueToDataset,
   DEFAULT_DAEDEOK_MEMBERS,
   gradeLabelToNum,
+  remapGroupScoresAfterRosterChange,
   type ClubMember,
   type ClubOfficerRole,
 } from '../../core/engine/clubLeagueEngine';
@@ -44,6 +45,7 @@ import {
   computePodiumAndPlacements,
   getGroupMatchPairs,
   type GroupMatchScore,
+  type RawEntry,
   type RawGroup,
 } from '../../core/tournamentEngine';
 import {
@@ -167,6 +169,14 @@ export function ClubLeagueBoard() {
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
   const [tieBreakModal, setTieBreakModal] = useState<TieBreakModalTarget | null>(null);
+  // 리그전표 실시간 수정 모달 (조 이동/제외 & 대기 회원/게스트 조에 추가)
+  const [movePlayerModal, setMovePlayerModal] = useState<{
+    fromGroupNo: number;
+    entry: RawEntry;
+  } | null>(null);
+  const [addPlayerGroupNo, setAddPlayerGroupNo] = useState<number | null>(null);
+  const [quickGuestName, setQuickGuestName] = useState('');
+  const [quickGuestGrade, setQuickGuestGrade] = useState('5부');
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [dbConnected, setDbConnected] = useState(false);
@@ -226,6 +236,152 @@ export function ClubLeagueBoard() {
     });
     flash(rank === null ? '↩️ 수동 순위 확정을 해제했습니다.' : `✅ ${groupNo}조 순위를 ${rank}위로 확정했습니다.`);
   };
+
+  // 리그전표 수정 공통 적용 (나머지 선수 점수 100% 보존 + DB·실시간 동기화)
+  const applyRosterChange = async (
+    nextGroups: RawGroup[],
+    affectedGroupNos: number[],
+    toastMessage: string
+  ) => {
+    const nextScores = remapGroupScoresAfterRosterChange(groups, nextGroups, groupScores);
+    setGroups(nextGroups);
+    setGroupScores(nextScores);
+
+    // 변경된 조의 수동 동률 확정만 초기화 (다른 조는 유지)
+    setManualRanksByGroup((prev) => {
+      const next = { ...prev };
+      affectedGroupNos.forEach((gNo) => delete next[gNo]);
+      return next;
+    });
+
+    // 출석 체크 선택 상태도 현재 조 배정 인원과 동기화
+    const assignedIds = new Set<string>();
+    nextGroups.forEach((g) => g.entries.forEach((e) => assignedIds.add(e.id)));
+    setSelectedIds(assignedIds);
+
+    const nextDs = clubLeagueToDataset(clubName, leagueTitle, matchDate, nextGroups);
+    liveRoomRef.current?.broadcastFullScores(
+      { 'club-main': nextScores },
+      { 'club-main': mergedBracketScores }
+    );
+    saveLocalScores(boardSlug, { 'club-main': nextScores }, { 'club-main': mergedBracketScores });
+
+    if (dbConnected) {
+      await saveBoardToDb({
+        slug: boardSlug,
+        dataset: nextDs,
+        matchDate,
+        location: clubName,
+        tournamentType: 'club_league',
+      });
+      await clearBoardScoresInDb(boardSlug);
+      await upsertBulkScoresToDb(
+        boardSlug,
+        { 'club-main': nextScores },
+        { 'club-main': mergedBracketScores }
+      );
+      boardEnsuredRef.current.add(boardSlug);
+    }
+    flash(toastMessage);
+  };
+
+  // 선수 다른 조로 이동 또는 대기 명단으로 제외 (toGroupNo === null -> 제외)
+  const handleMovePlayer = async (
+    entry: RawEntry,
+    fromGroupNo: number,
+    toGroupNo: number | null
+  ) => {
+    if (!isOfficer) {
+      setPinModalOpen(true);
+      return;
+    }
+    if (toGroupNo === fromGroupNo) return;
+
+    const nextGroups = groups.map((g) => {
+      if (g.groupNo === fromGroupNo) {
+        return { ...g, entries: g.entries.filter((e) => e.id !== entry.id) };
+      }
+      if (toGroupNo !== null && g.groupNo === toGroupNo) {
+        const already = g.entries.some((e) => e.id === entry.id);
+        const merged = already ? g.entries : [...g.entries, entry];
+        return {
+          ...g,
+          entries: [...merged].sort(
+            (a, b) => gradeLabelToNum(a.grade) - gradeLabelToNum(b.grade)
+          ),
+        };
+      }
+      return g;
+    });
+
+    const affected = toGroupNo !== null ? [fromGroupNo, toGroupNo] : [fromGroupNo];
+    setMovePlayerModal(null);
+    await applyRosterChange(
+      nextGroups,
+      affected,
+      toGroupNo === null
+        ? `↩️ ${entry.name} 선수를 ${fromGroupNo}조에서 대기 명단으로 이동했습니다.`
+        : `🔀 ${entry.name} 선수를 ${fromGroupNo}조 → ${toGroupNo}조로 이동했습니다.`
+    );
+  };
+
+  // 대기 회원 또는 당일 게스트를 특정 조에 추가
+  const handleAddMemberToGroup = async (groupNo: number, member: ClubMember) => {
+    if (!isOfficer) {
+      setPinModalOpen(true);
+      return;
+    }
+    const newEntry: RawEntry = {
+      id: member.id,
+      name: member.name,
+      club: clubName,
+      grade: member.grade,
+    };
+    const nextGroups = groups.map((g) => {
+      if (g.groupNo !== groupNo) return g;
+      if (g.entries.some((e) => e.id === member.id)) return g;
+      const merged = [...g.entries, newEntry].sort(
+        (a, b) => gradeLabelToNum(a.grade) - gradeLabelToNum(b.grade)
+      );
+      return { ...g, entries: merged };
+    });
+
+    setAddPlayerGroupNo(null);
+    await applyRosterChange(
+      nextGroups,
+      [groupNo],
+      `➕ ${member.name}(${member.grade}) 선수를 ${groupNo}조에 추가했습니다.`
+    );
+  };
+
+  const handleAddQuickGuestToGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addPlayerGroupNo) return;
+    const nm = quickGuestName.trim();
+    if (!nm) return;
+    const existing = members.find((m) => m.name === nm);
+    const targetMember: ClubMember = existing || {
+      id: `m-${Date.now()}`,
+      name: nm,
+      grade: quickGuestGrade,
+      gradeNum: gradeLabelToNum(quickGuestGrade),
+      active: true,
+    };
+    if (!existing) {
+      setMembers((prev) => [...prev, targetMember]);
+    }
+    setQuickGuestName('');
+    await handleAddMemberToGroup(addPlayerGroupNo, targetMember);
+  };
+
+  // 현재 어느 조에도 배정되지 않은 대기 회원 목록
+  const unassignedMembers = useMemo(() => {
+    const assignedIds = new Set<string>();
+    groups.forEach((g) => g.entries.forEach((e) => assignedIds.add(e.id)));
+    return members
+      .filter((m) => !assignedIds.has(m.id))
+      .sort((a, b) => a.gradeNum - b.gradeNum || a.name.localeCompare(b.name, 'ko'));
+  }, [groups, members]);
 
   const upperPodium = useMemo(
     () => computePodiumAndPlacements(splitBrackets.upper.rounds).podium,
@@ -1178,8 +1334,13 @@ export function ClubLeagueBoard() {
                     group={group}
                     scores={groupScores}
                     manualRanks={manualRanksByGroup[group.groupNo]}
+                    canEditRoster={isOfficer}
                     onOpenScoreModal={requestScore}
                     onOpenTieBreak={setTieBreakModal}
+                    onClickPlayer={(fromGroupNo, entry) =>
+                      setMovePlayerModal({ fromGroupNo, entry })
+                    }
+                    onAddPlayerToGroup={(gNo) => setAddPlayerGroupNo(gNo)}
                   />
                 ))}
               </div>
@@ -1298,6 +1459,175 @@ export function ClubLeagueBoard() {
         onSelectManualRank={handleSelectManualRank}
         onClose={() => setTieBreakModal(null)}
       />
+
+      {/* 리그전표 수정 모달 ①: 선수 조 이동 / 대기 명단으로 빼기 (index.html openMoveGroupPortal 계승) */}
+      {movePlayerModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-3"
+          onClick={() => setMovePlayerModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-sm overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+              <div className="text-sm font-black truncate">
+                🔀 조 이동 · {movePlayerModal.entry.name} ({movePlayerModal.entry.grade})
+              </div>
+              <button
+                type="button"
+                onClick={() => setMovePlayerModal(null)}
+                className="p-1 rounded-lg hover:bg-slate-800 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <p className="text-[11px] font-bold text-slate-500">
+                현재 <b>{movePlayerModal.fromGroupNo}조</b> 소속입니다. 이동 시 이 선수의 기존 경기
+                기록만 정리되며, 나머지 선수들의 점수는 그대로 보존됩니다.
+              </p>
+
+              <div className="grid grid-cols-3 gap-2">
+                {groups.map((g) => {
+                  const isCurrent = g.groupNo === movePlayerModal.fromGroupNo;
+                  return (
+                    <button
+                      key={`mv-${g.groupNo}`}
+                      type="button"
+                      disabled={isCurrent}
+                      onClick={() =>
+                        void handleMovePlayer(
+                          movePlayerModal.entry,
+                          movePlayerModal.fromGroupNo,
+                          g.groupNo
+                        )
+                      }
+                      className={`h-10 rounded-xl text-xs font-black border transition ${
+                        isCurrent
+                          ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                          : 'bg-white text-slate-900 border-indigo-200 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'
+                      }`}
+                    >
+                      {g.groupNo}조 {isCurrent ? '(현재)' : `(${g.entries.length}명)`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `'${movePlayerModal.entry.name}' 선수의 기존 경기 기록을 삭제하고 대기 명단으로 이동할까요?`
+                    )
+                  ) {
+                    void handleMovePlayer(
+                      movePlayerModal.entry,
+                      movePlayerModal.fromGroupNo,
+                      null
+                    );
+                  }
+                }}
+                className="w-full h-10 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black transition"
+              >
+                대기 명단으로 빼기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 리그전표 수정 모달 ②: 조에 대기 회원 / 당일 게스트 추가 */}
+      {addPlayerGroupNo !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-3"
+          onClick={() => setAddPlayerGroupNo(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+              <div className="text-sm font-black">
+                ➕ {addPlayerGroupNo}조 선수 추가
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddPlayerGroupNo(null)}
+                className="p-1 rounded-lg hover:bg-slate-800 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-4">
+              <div>
+                <div className="text-xs font-black text-slate-700 mb-2">
+                  대기 명단 회원 ({unassignedMembers.length}명 · 클릭 시 즉시 {addPlayerGroupNo}조 합류)
+                </div>
+                {unassignedMembers.length === 0 ? (
+                  <div className="text-xs font-bold text-slate-400 bg-slate-50 rounded-xl p-3 text-center">
+                    현재 대기 중인 등록 회원이 없습니다. 아래에서 신규/게스트를 바로 추가할 수 있습니다.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-56 overflow-y-auto pr-1">
+                    {unassignedMembers.map((m) => (
+                      <button
+                        key={`add-${m.id}`}
+                        type="button"
+                        onClick={() => void handleAddMemberToGroup(addPlayerGroupNo, m)}
+                        className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-400 text-left flex items-center justify-between gap-1 transition"
+                      >
+                        <span className="text-xs font-black text-slate-900 truncate">{m.name}</span>
+                        <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
+                          {m.grade}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <form
+                onSubmit={handleAddQuickGuestToGroup}
+                className="pt-3 border-t border-slate-200 space-y-2"
+              >
+                <div className="text-xs font-black text-slate-700">
+                  당일 신규 / 게스트 바로 추가
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={quickGuestName}
+                    onChange={(e) => setQuickGuestName(e.target.value)}
+                    placeholder="이름 입력"
+                    className="flex-1 h-9 px-3 rounded-lg border border-slate-300 text-xs font-bold outline-none focus:border-indigo-600"
+                  />
+                  <select
+                    value={quickGuestGrade}
+                    onChange={(e) => setQuickGuestGrade(e.target.value)}
+                    className="h-9 px-2 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    {CLUB_GRADE_OPTIONS.map((g) => (
+                      <option key={g.label} value={g.label}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shrink-0"
+                  >
+                    추가
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 공용 4탭 통계 대시보드 (입상·개인전적·상대전적·엑셀·DB 마감정산) */}
       <TournamentDashboardModal

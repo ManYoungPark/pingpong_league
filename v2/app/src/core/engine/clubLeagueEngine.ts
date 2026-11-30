@@ -394,6 +394,53 @@ export function buildClubUpperLowerBrackets(
   };
 }
 
+/**
+ * 리그전표 수정(선수 조 이동 · 제외 · 추가) 후 기존 입력된 예선 점수를 안전하게 재매핑
+ * - 조를 이동/제외된 선수의 경기 기록만 자동 삭제
+ * - 같은 조에 그대로 남아 있는 나머지 선수들 간의 경기 점수는 인덱스 변경·순서 변경과 무관하게 100% 보존!
+ */
+export function remapGroupScoresAfterRosterChange(
+  oldGroups: RawGroup[],
+  newGroups: RawGroup[],
+  oldScores: Record<string, GroupMatchScore>
+): Record<string, GroupMatchScore> {
+  // 1. 기존 조별 (entryId1, entryId2) -> 점수 맵 구성 (방향 포함)
+  const savedByGroup = new Map<number, Map<string, GroupMatchScore>>();
+  oldGroups.forEach((g) => {
+    const pairMap = new Map<string, GroupMatchScore>();
+    const n = g.entries.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const sc = oldScores[`${g.groupNo}:${i}-${j}`];
+        if (!sc) continue;
+        const id1 = g.entries[i].id;
+        const id2 = g.entries[j].id;
+        pairMap.set(`${id1}|||${id2}`, sc);
+        pairMap.set(`${id2}|||${id1}`, { s1: sc.s2, s2: sc.s1 });
+      }
+    }
+    savedByGroup.set(g.groupNo, pairMap);
+  });
+
+  // 2. 새 조 구성의 인덱스에 맞춰 점수 복원
+  const nextScores: Record<string, GroupMatchScore> = {};
+  newGroups.forEach((g) => {
+    const pairMap = savedByGroup.get(g.groupNo);
+    if (!pairMap) return;
+    const n = g.entries.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const sc = pairMap.get(`${g.entries[i].id}|||${g.entries[j].id}`);
+        if (sc) {
+          nextScores[`${g.groupNo}:${i}-${j}`] = sc;
+        }
+      }
+    }
+  });
+
+  return nextScores;
+}
+
 /** 동호회 리그를 기존 v2 공용 대시보드/인쇄/DB 포맷(DaejeonTournamentDataset)으로 변환 */
 export function clubLeagueToDataset(
   clubName: string,
