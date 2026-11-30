@@ -157,6 +157,7 @@ export function ClubLeagueBoard() {
   // UI 탭 & 모달 상태
   const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'dashboard'>('group');
   const [bracketDivision, setBracketDivision] = useState<'upper' | 'lower'>('upper');
+  const [showInlineBrackets, setShowInlineBrackets] = useState<boolean>(false);
   const [groupViewMode, setGroupViewMode] = useState<'matrix' | 'compact' | 'cards'>('matrix');
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
@@ -941,12 +942,16 @@ export function ClubLeagueBoard() {
                 <button
                   type="button"
                   onClick={() => {
-                    setBracketDivision('upper');
-                    setMainTab('bracket');
+                    setShowInlineBrackets(true);
+                    setTimeout(() => {
+                      document
+                        .getElementById('club-inline-brackets')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 80);
                   }}
                   className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
                 >
-                  <Trophy className="w-4 h-4" /> 상·하위부 본선 시작 →
+                  <Trophy className="w-4 h-4" /> 상·하위부 본선 시작 ↓
                 </button>
                 <button
                   type="button"
@@ -1052,6 +1057,64 @@ export function ClubLeagueBoard() {
                   />
                 ))}
               </div>
+            )}
+
+            {/* 상·하위부 본선 시작 버튼 클릭 시 예선 테이블 바로 아래에 상위부 + 하위부 토너먼트 동시 표시! */}
+            {(showInlineBrackets ||
+              Object.keys(upperBracketScores).length > 0 ||
+              Object.keys(lowerBracketScores).length > 0) && (
+              <section id="club-inline-brackets" className="pt-4 space-y-5 border-t-2 border-dashed border-slate-300">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="text-base font-black text-amber-800 flex items-center gap-1.5">
+                      🏆 상위부 본선 토너먼트 ({splitBrackets.upperCount}명 · {splitBrackets.upper.bracketSize}강)
+                    </h2>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      결승 클릭 시 공동우승 처리 가능
+                    </span>
+                  </div>
+                  <BracketTreeView
+                    rounds={splitBrackets.upper.rounds}
+                    champion={splitBrackets.upper.champion}
+                    eventType="singles"
+                    onSelectMatch={(m) =>
+                      requestScore({
+                        kind: 'bracket',
+                        key: m.matchId,
+                        title: `상위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                        p1Label: m.slot1.entry!.name,
+                        p2Label: m.slot2.entry!.name,
+                        isFinal: m.roundName === '결승',
+                      })
+                    }
+                  />
+                </div>
+
+                {splitBrackets.lowerCount >= 2 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-base font-black text-blue-800 flex items-center gap-1.5">
+                        🥈 하위부 본선 토너먼트 ({splitBrackets.lowerCount}명 · {splitBrackets.lower.bracketSize}강)
+                      </h2>
+                    </div>
+                    <BracketTreeView
+                      rounds={splitBrackets.lower.rounds}
+                      champion={splitBrackets.lower.champion}
+                      eventType="singles"
+                      onSelectMatch={(m) =>
+                        requestScore({
+                          kind: 'bracket',
+                          key: m.matchId,
+                          title: `하위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                          p1Label: m.slot1.entry!.name,
+                          p2Label: m.slot2.entry!.name,
+                          isFinal: m.roundName === '결승',
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </section>
             )}
           </div>
         )}

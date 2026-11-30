@@ -36,7 +36,7 @@ export function ClubRoundRobinMatrix({
       }`}
     >
       {/* 조 헤더 */}
-      <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
             className={`text-xs font-black px-2.5 py-0.5 rounded-lg ${
@@ -45,18 +45,7 @@ export function ClubRoundRobinMatrix({
           >
             {group.groupNo}조
           </span>
-          <span className="text-xs font-bold text-slate-600">
-            {n}명 ·{' '}
-            <span className="text-amber-700 font-black">1~{upperCut}위 상위부</span>
-            {n > upperCut && (
-              <>
-                {' / '}
-                <span className="text-blue-700 font-black">
-                  {upperCut + 1}~{n}위 하위부
-                </span>
-              </>
-            )}
-          </span>
+          <span className="text-xs font-bold text-slate-500">{n}명 풀리그</span>
         </div>
 
         <span
@@ -70,46 +59,41 @@ export function ClubRoundRobinMatrix({
         </span>
       </div>
 
-      {/* N×N 크로스 매트릭스 테이블 */}
+      {/* N×N 크로스 매트릭스 테이블 (자기 세트 점수만 깔끔하게 표시!) */}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-600">
-              <th className="py-2 px-2.5 text-left font-black min-w-[96px] border-r border-slate-200 sticky left-0 bg-slate-100 z-10">
-                선수 (부수)
+              <th className="py-2 px-2.5 text-left font-black min-w-[84px] border-r border-slate-200 sticky left-0 bg-slate-100 z-10">
+                선수
               </th>
-              {group.entries.map((col, cIdx) => (
+              {group.entries.map((col) => (
                 <th
                   key={`col-${col.id}`}
-                  className="py-2 px-1 text-center font-black min-w-[54px] border-r border-slate-200"
+                  className="py-2 px-1 text-center font-black min-w-[44px] border-r border-slate-200"
                 >
-                  <div className="text-[11px] text-slate-900 truncate max-w-[64px] mx-auto">
+                  <div className="text-[11px] text-slate-900 truncate max-w-[56px] mx-auto">
                     {col.name}
-                  </div>
-                  <div className="text-[9.5px] font-bold text-blue-600">
-                    {cIdx + 1}번{col.grade ? `·${col.grade.replace('부', '')}` : ''}
                   </div>
                 </th>
               ))}
-              <th className="py-2 px-2 text-center font-black min-w-[50px] border-r border-slate-200 bg-slate-50">
+              <th className="py-2 px-2 text-center font-black min-w-[48px] border-r border-slate-200 bg-slate-50">
                 승패
               </th>
-              <th className="py-2 px-1.5 text-center font-black min-w-[40px] border-r border-slate-200 bg-slate-50">
+              <th className="py-2 px-1.5 text-center font-black min-w-[38px] border-r border-slate-200 bg-slate-50">
                 득실
               </th>
-              <th className="py-2 px-2 text-center font-black min-w-[66px] bg-slate-50">순위</th>
+              <th className="py-2 px-2 text-center font-black min-w-[44px] bg-slate-50">순위</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {group.entries.map((rowEntry, rIdx) => {
               const st = standingById.get(rowEntry.id);
-              const isUpper = Boolean(st?.rank && st.rank <= upperCut);
               return (
                 <tr key={`row-${rowEntry.id}`} className="hover:bg-slate-50/50">
-                  {/* 좌측 고정 선수명 셀 */}
+                  {/* 좌측 고정 선수명 셀 (1. 2. 번호 제거) */}
                   <td className="py-2 px-2.5 border-r border-slate-200 sticky left-0 bg-white z-10">
                     <div className="flex items-baseline gap-1">
-                      <span className="text-[10px] font-bold text-slate-400">{rIdx + 1}.</span>
                       <span className="font-black text-slate-900 whitespace-nowrap">
                         {rowEntry.name}
                       </span>
@@ -121,7 +105,7 @@ export function ClubRoundRobinMatrix({
                     </div>
                   </td>
 
-                  {/* 교차 점수 셀 */}
+                  {/* 교차 점수 셀 — 자기 점수만 표시 (예: 3 / 2) */}
                   {group.entries.map((colEntry, cIdx) => {
                     if (rIdx === cIdx) {
                       return (
@@ -158,16 +142,16 @@ export function ClubRoundRobinMatrix({
                               p2Label: group.entries[i2].name,
                             })
                           }
-                          className={`w-full h-8 rounded-md text-xs font-black transition flex items-center justify-center ${
+                          className={`w-full h-8 rounded-md text-sm font-black transition flex items-center justify-center ${
                             sc
                               ? iWon
                                 ? 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100'
                                 : 'bg-slate-50 text-slate-500 border border-slate-200 hover:bg-slate-100'
                               : 'bg-white text-slate-300 border border-dashed border-slate-200 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50/40'
                           }`}
-                          title={`${rowEntry.name} vs ${colEntry.name} 점수 입력/수정`}
+                          title={`${rowEntry.name} vs ${colEntry.name} (${sc ? `${myScore}:${opScore}` : '점수 입력'})`}
                         >
-                          {sc ? `${myScore}:${opScore}` : '+'}
+                          {sc ? myScore : '+'}
                         </button>
                       </td>
                     );
@@ -183,22 +167,22 @@ export function ClubRoundRobinMatrix({
                     {st && st.played > 0 ? `${st.setDiff >= 0 ? '+' : ''}${st.setDiff}` : '-'}
                   </td>
 
-                  {/* 순위 + 상/하위부 배지 */}
+                  {/* 순위만 깔끔하게 표시 */}
                   <td className="py-1.5 px-2 text-center bg-slate-50/60 whitespace-nowrap">
                     {st?.rank ? (
                       <span
-                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-black ${
-                          isUpper
-                            ? st.rank === 1
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'bg-amber-100 text-amber-900 border border-amber-300'
-                            : 'bg-blue-50 text-blue-700 border border-blue-200'
+                        className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[11px] font-black ${
+                          st.rank === 1
+                            ? 'bg-amber-400 text-slate-950'
+                            : st.rank === 2
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-200 text-slate-700'
                         }`}
                       >
-                        {st.rank}위 · {isUpper ? '상위' : '하위'}
+                        {st.rank}위
                       </span>
                     ) : (
-                      <span className="text-[10px] font-bold text-slate-400">대기</span>
+                      <span className="text-[10px] font-bold text-slate-400">-</span>
                     )}
                   </td>
                 </tr>
