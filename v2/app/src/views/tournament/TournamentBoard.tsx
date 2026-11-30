@@ -659,23 +659,23 @@ export function TournamentBoard() {
                               p2Label: p.e2.name,
                             })
                           }
-                          className={`w-full px-2.5 py-2 rounded-lg border text-xs font-bold flex items-center justify-between transition ${
+                          className={`w-full px-2.5 py-2 rounded-lg border text-xs font-bold grid grid-cols-[1fr_auto_1fr] items-center gap-2 transition ${
                             sc
                               ? 'bg-white border-emerald-200 hover:border-emerald-400'
                               : 'bg-slate-50 border-slate-200 hover:border-blue-400 hover:bg-blue-50/40'
                           }`}
                         >
-                          <span className={`truncate max-w-[38%] ${sc && sc.s1 > sc.s2 ? 'text-blue-700 font-black' : 'text-slate-700'}`}>
+                          <span className={`truncate text-left ${sc && sc.s1 > sc.s2 ? 'text-blue-700 font-black' : 'text-slate-700'}`}>
                             {p.e1.name}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded font-black ${
+                            className={`px-2 py-0.5 rounded font-black text-center min-w-[54px] shrink-0 ${
                               sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
                             }`}
                           >
                             {sc ? `${sc.s1} : ${sc.s2}` : '점수 입력'}
                           </span>
-                          <span className={`truncate max-w-[38%] text-right ${sc && sc.s2 > sc.s1 ? 'text-blue-700 font-black' : 'text-slate-700'}`}>
+                          <span className={`truncate text-right ${sc && sc.s2 > sc.s1 ? 'text-blue-700 font-black' : 'text-slate-700'}`}>
                             {p.e2.name}
                           </span>
                         </button>
