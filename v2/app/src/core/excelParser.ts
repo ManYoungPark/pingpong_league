@@ -1,4 +1,6 @@
-import * as XLSX from 'xlsx';
+// v2/app/src/core/excelParser.ts
+// 브라우저에서 대회 대진표(.xlsx)를 파싱 — SheetJS(xlsx)를 동적 로딩해 일반 참가자 초기 번들 크기 0KB 유지!
+
 import type {
   DaejeonTournamentDataset,
   RawDivision,
@@ -31,10 +33,11 @@ function cellStr(row: unknown[], idx: number): string {
   return v === null || v === undefined ? '' : String(v).trim();
 }
 
-export function parseTournamentExcel(
+export async function parseTournamentExcel(
   buffer: ArrayBuffer,
   fileName: string
-): DaejeonTournamentDataset {
+): Promise<DaejeonTournamentDataset> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.read(buffer, { type: 'array' });
   const divisions: RawDivision[] = [];
 
@@ -56,7 +59,6 @@ export function parseTournamentExcel(
       let r = 0;
       while (r < rows.length) {
         const row = rows[r] || [];
-        // Check col 1 first (Daejeon standard), fallback to col 0
         const anchorIdx = cellStr(row, 1) ? 1 : 0;
         const label = cellStr(row, anchorIdx);
 
@@ -117,7 +119,6 @@ export function parseTournamentExcel(
         const label = cellStr(row, anchorIdx);
         if (!label) continue;
 
-        // Division header row (e.g., "개인단식 남자 3~4부 (48명)")
         if (
           label.includes('개인단식') ||
           (label.includes('(') && label.includes('명') && !label.endsWith('조'))
@@ -136,7 +137,6 @@ export function parseTournamentExcel(
 
         const gm = label.match(/^(\d+)조$/);
         if (gm) {
-          // If a sheet has groups without an explicit header row, create one from sheet name
           if (!curDiv) {
             curDiv = {
               id: `upload-div-${divisions.length + 1}`,

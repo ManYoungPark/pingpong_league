@@ -13,12 +13,16 @@ import {
   GitBranch,
   LayoutGrid,
   Dices,
+  BarChart3,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
 import { parseTournamentExcel } from '../../core/excelParser';
 import {
   connectLiveRoom,
   loadLocalScores,
+  saveLocalScores,
   type LiveRoomHandle,
   type LiveSyncStatus,
 } from '../../core/liveSync';
@@ -35,9 +39,12 @@ import {
 import { BracketRoundCards } from '../../components/tournament/BracketRoundCards';
 import { GroupLeagueCard } from '../../components/tournament/GroupLeagueCard';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
+import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { BracketTreeView } from './BracketTreeView';
 
 const DEFAULT_DATASET = rawDataset as DaejeonTournamentDataset;
+const HOST_PIN = '1111';
+const HOST_PIN_STORAGE_KEY = 'pingpong_v2_host_pin';
 
 interface SearchHit {
   divisionId: string;
@@ -67,6 +74,30 @@ export function TournamentBoard() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [highlightedGroupNo, setHighlightedGroupNo] = useState<number | null>(null);
 
+  // 역할 분리: 일반 접속 기본값 = 👀 관전 전용 (500명 오터치/장난 차단), PIN(1111) 인증 시 ✏️ 진행자 모드
+  const [isHost, setIsHost] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'host' && params.get('pin') === HOST_PIN) {
+      try {
+        localStorage.setItem(HOST_PIN_STORAGE_KEY, HOST_PIN);
+      } catch {
+        // ignore
+      }
+      return true;
+    }
+    if (params.get('mode') === 'viewer') return false;
+    try {
+      return localStorage.getItem(HOST_PIN_STORAGE_KEY) === HOST_PIN;
+    } catch {
+      return false;
+    }
+  });
+  const [pinModalOpen, setPinModalOpen] = useState<boolean>(false);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [pinError, setPinError] = useState<string>('');
+  const [dashboardOpen, setDashboardOpen] = useState<boolean>(false);
+
   // 실시간 동기화 방 ID (기본 대전협회장배는 고정 방 ID, 업로드 엑셀은 파일명 기반)
   const roomId = useMemo(() => {
     if (!isUploadedData) return 'daejeon_8th_live';
@@ -83,7 +114,7 @@ export function TournamentBoard() {
 
   const [liveStatus, setLiveStatus] = useState<LiveSyncStatus>({
     connected: false,
-    onlineCount: 1,
+    hostCount: 0,
     lastSyncedAt: null,
   });
   const [syncFlashMsg, setSyncFlashMsg] = useState<string | null>(null);
@@ -98,7 +129,6 @@ export function TournamentBoard() {
   latestScoresRef.current.bracketScoresByDiv = bracketScoresByDiv;
 
   useEffect(() => {
-    // 방 전환 시 로컬 저장본 먼저 복구
     const saved = loadLocalScores(roomId);
     if (saved) {
       setGroupScoresByDiv(saved.groupScoresByDiv);
@@ -112,6 +142,7 @@ export function TournamentBoard() {
 
     const handle = connectLiveRoom(
       roomId,
+      isHost,
       () => ({
         groupScoresByDiv: latestScoresRef.current.groupScoresByDiv,
         bracketScoresByDiv: latestScoresRef.current.bracketScoresByDiv,
@@ -126,8 +157,37 @@ export function TournamentBoard() {
         };
         setGroupScoresByDiv(remote.groupScoresByDiv);
         setBracketScoresByDiv(remote.bracketScoresByDiv);
-        setSyncFlashMsg('🔄 다른 기기에서 점수가 실시간 반영되었습니다');
+        setSyncFlashMsg('🔄 본부석에서 전체 점수가 실시간 반영되었습니다');
         setTimeout(() => setSyncFlashMsg(null), 2400);
+      },
+      (delta) => {
+        // 1경기 델타 병합 -> 다중 코트 동시 입력 충돌(Lost Update) 0%!
+        const curG = latestScoresRef.current.groupScoresByDiv;
+        const curB = latestScoresRef.current.bracketScoresByDiv;
+        const nextG =
+          delta.kind === 'group'
+            ? {
+                ...curG,
+                [delta.divId]: { ...(curG[delta.divId] || {}), [delta.matchKey]: delta.score },
+              }
+            : curG;
+        const nextB =
+          delta.kind === 'bracket'
+            ? {
+                ...curB,
+                [delta.divId]: { ...(curB[delta.divId] || {}), [delta.matchKey]: delta.score },
+              }
+            : curB;
+        latestScoresRef.current = {
+          groupScoresByDiv: nextG,
+          bracketScoresByDiv: nextB,
+          updatedAt: delta.updatedAt,
+        };
+        saveLocalScores(roomId, nextG, nextB, delta.updatedAt);
+        setGroupScoresByDiv(nextG);
+        setBracketScoresByDiv(nextB);
+        setSyncFlashMsg(`🔄 실시간 점수 반영 (${delta.score.s1} : ${delta.score.s2})`);
+        setTimeout(() => setSyncFlashMsg(null), 2000);
       },
       (status) => setLiveStatus(status)
     );
@@ -137,9 +197,9 @@ export function TournamentBoard() {
       handle.disconnect();
       liveRoomRef.current = null;
     };
-  }, [roomId]);
+  }, [roomId, isHost]);
 
-  const commitScores = (
+  const commitFullScores = (
     nextGroup: Record<string, Record<string, GroupMatchScore>>,
     nextBracket: Record<string, Record<string, GroupMatchScore>>
   ) => {
@@ -150,7 +210,42 @@ export function TournamentBoard() {
     };
     setGroupScoresByDiv(nextGroup);
     setBracketScoresByDiv(nextBracket);
-    liveRoomRef.current?.broadcastScores(nextGroup, nextBracket);
+    liveRoomRef.current?.broadcastFullScores(nextGroup, nextBracket);
+  };
+
+  const requestScoreModal = (target: ScoreModalTarget) => {
+    if (!isHost) {
+      setSyncFlashMsg('🔒 관전 모드입니다. 점수 입력은 상단 [관전 전용]을 눌러 진행자(PIN) 전환 후 가능합니다.');
+      setTimeout(() => setSyncFlashMsg(null), 2800);
+      return;
+    }
+    setScoreModal(target);
+  };
+
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim() === HOST_PIN) {
+      setIsHost(true);
+      try {
+        localStorage.setItem(HOST_PIN_STORAGE_KEY, HOST_PIN);
+      } catch {
+        // ignore
+      }
+      setPinModalOpen(false);
+      setPinInput('');
+      setPinError('');
+    } else {
+      setPinError('PIN 번호가 일치하지 않습니다. (기본 테스트 PIN: 1111)');
+    }
+  };
+
+  const switchToViewerMode = () => {
+    setIsHost(false);
+    try {
+      localStorage.removeItem(HOST_PIN_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   // 스코어 입력 모달 상태
@@ -182,7 +277,7 @@ export function TournamentBoard() {
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
-      const parsed = parseTournamentExcel(buf, file.name);
+      const parsed = await parseTournamentExcel(buf, file.name);
       setDataset(parsed);
       setIsUploadedData(true);
       setGroupScoresByDiv({});
@@ -323,7 +418,7 @@ export function TournamentBoard() {
   };
 
   const applyScore = (s1: number, s2: number) => {
-    if (!scoreModal) return;
+    if (!scoreModal || !isHost) return;
     if (scoreModal.kind === 'group') {
       const nextGroup = {
         ...groupScoresByDiv,
@@ -332,7 +427,20 @@ export function TournamentBoard() {
           [scoreModal.key]: { s1, s2 },
         },
       };
-      commitScores(nextGroup, bracketScoresByDiv);
+      latestScoresRef.current = {
+        groupScoresByDiv: nextGroup,
+        bracketScoresByDiv,
+        updatedAt: Date.now(),
+      };
+      setGroupScoresByDiv(nextGroup);
+      liveRoomRef.current?.broadcastScoreDelta(
+        currentDiv.id,
+        'group',
+        scoreModal.key,
+        { s1, s2 },
+        nextGroup,
+        bracketScoresByDiv
+      );
     } else {
       const nextBracket = {
         ...bracketScoresByDiv,
@@ -341,21 +449,36 @@ export function TournamentBoard() {
           [scoreModal.key]: { s1, s2 },
         },
       };
-      commitScores(groupScoresByDiv, nextBracket);
+      latestScoresRef.current = {
+        groupScoresByDiv,
+        bracketScoresByDiv: nextBracket,
+        updatedAt: Date.now(),
+      };
+      setBracketScoresByDiv(nextBracket);
+      liveRoomRef.current?.broadcastScoreDelta(
+        currentDiv.id,
+        'bracket',
+        scoreModal.key,
+        { s1, s2 },
+        groupScoresByDiv,
+        nextBracket
+      );
     }
     setScoreModal(null);
   };
 
   // 데모용: 현재 부문 예선 전 경기 랜덤 자동 채우기 (본선 자동 진출 즉시 확인!)
   const simulateAllGroups = () => {
+    if (!isHost) return;
     const next = simulateRandomGroupScores(currentDiv);
     const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: next };
     const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: {} };
-    commitScores(nextGroup, nextBracket);
+    commitFullScores(nextGroup, nextBracket);
   };
 
   // 데모용: 예선 미완료 시 예선까지 포함해 본선 결승 우승자까지 한 번에 랜덤 시뮬레이션!
   const simulateFullBracket = () => {
+    if (!isHost) return;
     const baseGroupScores =
       groupProgress.completedGroups < groupProgress.totalGroups
         ? simulateRandomGroupScores(currentDiv)
@@ -363,14 +486,15 @@ export function TournamentBoard() {
     const nextBracketScores = simulateRandomBracketScores(currentDiv, baseGroupScores);
     const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: baseGroupScores };
     const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: nextBracketScores };
-    commitScores(nextGroup, nextBracket);
+    commitFullScores(nextGroup, nextBracket);
     setStageTab('bracket');
   };
 
   const resetDivisionScores = () => {
+    if (!isHost) return;
     const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: {} };
     const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: {} };
-    commitScores(nextGroup, nextBracket);
+    commitFullScores(nextGroup, nextBracket);
   };
 
   return (
@@ -397,7 +521,7 @@ export function TournamentBoard() {
                     }`}
                   />
                   {liveStatus.connected
-                    ? `실시간 중계 · ${liveStatus.onlineCount}명 접속`
+                    ? `실시간 중계${liveStatus.hostCount > 0 ? ` · 진행자 ${liveStatus.hostCount}` : ''}`
                     : isUploadedData
                     ? '📂 엑셀 업로드'
                     : '실시간 연결 중…'}
@@ -415,27 +539,63 @@ export function TournamentBoard() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".xlsx,.xls"
-                onChange={handleExcelUpload}
-                className="hidden"
-              />
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
-                title="다른 대회의 엑셀 대진표(.xlsx)를 브라우저에서 바로 불러옵니다"
-              >
-                <Upload className="w-3.5 h-3.5" /> 엑셀 업로드
-              </button>
-              {isUploadedData && (
+              {/* 👀 관전 전용 / ✏️ 진행자(PIN) 전환 버튼 */}
+              {isHost ? (
                 <button
-                  onClick={restoreDefaultDataset}
-                  className="inline-flex items-center gap-1 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-2.5 py-2 rounded-lg transition"
+                  onClick={switchToViewerMode}
+                  className="inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black px-3 py-2 rounded-lg transition shadow-sm"
+                  title="현재 진행자(편집 가능) 모드입니다. 클릭하면 안전한 관전 전용 모드로 전환됩니다."
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> 기본 대회
+                  <Unlock className="w-3.5 h-3.5" /> 진행자 모드
                 </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setPinInput('');
+                    setPinError('');
+                    setPinModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-extrabold px-3 py-2 rounded-lg transition"
+                  title="현재 관전 전용(읽기 전용) 모드입니다. 본부석/심판은 클릭하여 PIN 인증 후 점수를 입력할 수 있습니다."
+                >
+                  <Lock className="w-3.5 h-3.5" /> 관전 전용
+                </button>
+              )}
+
+              {/* 📊 대회 접수·진행 현황 대시보드 & 4시트 엑셀(.xlsx) 다운로드 */}
+              <button
+                onClick={() => setDashboardOpen(true)}
+                className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
+                title="종목별 진행 현황·동호회별 참가 현황 대시보드 보기 및 엑셀(.xlsx) 다운로드"
+              >
+                <BarChart3 className="w-3.5 h-3.5" /> 현황·엑셀
+              </button>
+
+              {isHost && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".xlsx,.xls"
+                    onChange={handleExcelUpload}
+                    className="hidden"
+                  />
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold px-2.5 py-2 rounded-lg transition"
+                    title="테스트/이관용: 엑셀 대진표(.xlsx) 업로드"
+                  >
+                    <Upload className="w-3.5 h-3.5" /> 업로드
+                  </button>
+                  {isUploadedData && (
+                    <button
+                      onClick={restoreDefaultDataset}
+                      className="inline-flex items-center gap-1 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-2.5 py-2 rounded-lg transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> 기본 대회
+                    </button>
+                  )}
+                </>
               )}
               <Link
                 to="/tv/yuseong-15"
@@ -568,26 +728,30 @@ export function TournamentBoard() {
               })}
             </select>
 
-            <button
-              onClick={simulateAllGroups}
-              className="h-11 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs md:text-sm font-black inline-flex items-center gap-1.5"
-              title="테스트용: 현재 부문 예선 점수를 랜덤 입력해 본선 진출을 즉시 확인합니다"
-            >
-              <Zap className="w-4 h-4" /> 예선 자동 채우기
-            </button>
-            <button
-              onClick={simulateFullBracket}
-              className="h-11 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5"
-              title="테스트용: 예선부터 본선 결승 우승자까지 랜덤 점수로 한 번에 채웁니다"
-            >
-              <Dices className="w-4 h-4" /> 본선 랜덤 완성
-            </button>
-            <button
-              onClick={resetDivisionScores}
-              className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-extrabold inline-flex items-center gap-1"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> 초기화
-            </button>
+            {isHost && (
+              <>
+                <button
+                  onClick={simulateAllGroups}
+                  className="h-11 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs md:text-sm font-black inline-flex items-center gap-1.5"
+                  title="테스트용: 현재 부문 예선 점수를 랜덤 입력해 본선 진출을 즉시 확인합니다"
+                >
+                  <Zap className="w-4 h-4" /> 예선 자동 채우기
+                </button>
+                <button
+                  onClick={simulateFullBracket}
+                  className="h-11 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5"
+                  title="테스트용: 예선부터 본선 결승 우승자까지 랜덤 점수로 한 번에 채웁니다"
+                >
+                  <Dices className="w-4 h-4" /> 본선 랜덤 완성
+                </button>
+                <button
+                  onClick={resetDivisionScores}
+                  className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-extrabold inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> 초기화
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -631,7 +795,7 @@ export function TournamentBoard() {
                 eventType={currentDiv.eventType}
                 scores={curGroupScores}
                 isHighlighted={highlightedGroupNo === group.groupNo}
-                onOpenScoreModal={setScoreModal}
+                onOpenScoreModal={requestScoreModal}
               />
             ))}
           </div>
@@ -697,9 +861,9 @@ export function TournamentBoard() {
                 rounds={mainBracket.rounds}
                 champion={mainBracket.champion}
                 eventType={currentDiv.eventType}
-                onSimulateBracket={simulateFullBracket}
+                onSimulateBracket={isHost ? simulateFullBracket : undefined}
                 onSelectMatch={(m) =>
-                  setScoreModal({
+                  requestScoreModal({
                     kind: 'bracket',
                     key: m.matchId,
                     title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
@@ -715,7 +879,7 @@ export function TournamentBoard() {
                 onSelectRoundIdx={setSelectedRoundIdx}
                 eventType={currentDiv.eventType}
                 onSelectMatch={(m) =>
-                  setScoreModal({
+                  requestScoreModal({
                     kind: 'bracket',
                     key: m.matchId,
                     title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
@@ -735,6 +899,74 @@ export function TournamentBoard() {
         onClose={() => setScoreModal(null)}
         onApply={applyScore}
       />
+
+      {/* 대회 접수·진행 현황 대시보드 & 4시트 엑셀(.xlsx) 다운로드 모달 */}
+      <TournamentDashboardModal
+        open={dashboardOpen}
+        onClose={() => setDashboardOpen(false)}
+        dataset={dataset}
+        groupScoresByDiv={groupScoresByDiv}
+        bracketScoresByDiv={bracketScoresByDiv}
+        onJumpToDivision={(divId) => {
+          const target = dataset.divisions.find((d) => d.id === divId);
+          if (target) {
+            if (target.eventType === 'team') setCatFilter('team');
+            else if (target.gender === '여') setCatFilter('singles_f');
+            else setCatFilter('singles_m');
+            setSelectedDivId(divId);
+            setSelectedRoundIdx(0);
+          }
+        }}
+      />
+
+      {/* 진행자(PIN) 인증 모달 */}
+      {pinModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => setPinModalOpen(false)}
+        >
+          <form
+            onSubmit={handlePinSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Lock className="w-4 h-4 text-amber-500" /> 진행자(본부석) PIN 인증
+              </span>
+              <button
+                type="button"
+                onClick={() => setPinModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs font-semibold text-slate-500">
+              500명 동시 관전 시 오터치를 막기 위해 일반 접속은 관전 전용입니다. 진행자 PIN을 입력해 주세요. (테스트 PIN: <b>1111</b>)
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              value={pinInput}
+              onChange={(e) => {
+                setPinInput(e.target.value);
+                setPinError('');
+              }}
+              placeholder="PIN 4자리 (1111)"
+              className="w-full h-11 px-3 rounded-xl border-2 border-slate-300 focus:border-blue-600 text-center text-lg font-black tracking-widest outline-none"
+            />
+            {pinError && <div className="text-xs font-bold text-rose-600">{pinError}</div>}
+            <button
+              type="submit"
+              className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-black transition"
+            >
+              진행자 모드 켜기
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
