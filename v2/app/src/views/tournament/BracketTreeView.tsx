@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trophy, ZoomIn, ZoomOut, Dices, Search, X, Maximize2, Minimize2 } from 'lucide-react';
-import type { BracketMatch, BracketSlot, RawEntry } from '../../core/tournamentEngine';
-
-interface BracketRound {
-  roundName: string;
-  matches: BracketMatch[];
-}
+import {
+  computePodiumAndPlacements,
+  type BracketMatch,
+  type BracketRound,
+  type BracketSlot,
+  type RawEntry,
+} from '../../core/tournamentEngine';
+import { usePinchZoom } from '../../components/tournament/usePinchZoom';
 
 interface PlayerMatchRecord {
   roundIndex: number;
@@ -37,8 +39,6 @@ const UNIT_H = 92; // Round 0 vertical pitch per match
 const CONN_W = 34;
 const BADGE_COL_W = 60; // 좌측 입상 배지(우승/준우승/4강/8강) 전용 여백
 
-type PlacementRank = '우승' | '준우승' | '4강' | '8강';
-
 export function BracketTreeView({
   rounds,
   champion,
@@ -54,8 +54,6 @@ export function BracketTreeView({
     return r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
   };
   const [zoom, setZoom] = useState<number>(computeDefaultZoom);
-  const zoomRef = useRef<number>(zoom);
-  zoomRef.current = zoom;
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
   const [pinnedEntryId, setPinnedEntryId] = useState<string | null>(null);
@@ -69,79 +67,15 @@ export function BracketTreeView({
     setTreeSearch('');
   }, [r1Count, rounds[0]?.matches[0]?.slot1?.entry?.id]);
 
-  // 모바일 두 손가락 핀치 줌 (사진 앱처럼 손가락 중심 기준으로 부드럽게 확대/축소)
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    let pinch: {
-      startDist: number;
-      startZoom: number;
-      contentX: number;
-      contentY: number;
-    } | null = null;
-
-    const getTouchDist = (t1: Touch, t2: Touch) =>
-      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        const [t1, t2] = [e.touches[0], e.touches[1]];
-        const rect = el.getBoundingClientRect();
-        const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
-        const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
-        const curZoom = zoomRef.current;
-        pinch = {
-          startDist: Math.max(10, getTouchDist(t1, t2)),
-          startZoom: curZoom,
-          contentX: (el.scrollLeft + midX) / curZoom,
-          contentY: (el.scrollTop + midY) / curZoom,
-        };
-      }
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinch) {
-        e.preventDefault();
-        const [t1, t2] = [e.touches[0], e.touches[1]];
-        const dist = getTouchDist(t1, t2);
-        const rawZoom = pinch.startZoom * (dist / pinch.startDist);
-        const nextZoom = Math.min(1.5, Math.max(0.35, Math.round(rawZoom * 100) / 100));
-
-        const rect = el.getBoundingClientRect();
-        const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
-        const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
-        const cx = pinch.contentX;
-        const cy = pinch.contentY;
-
-        zoomRef.current = nextZoom;
-        setZoom(nextZoom);
-
-        requestAnimationFrame(() => {
-          el.scrollLeft = Math.max(0, cx * nextZoom - midX);
-          el.scrollTop = Math.max(0, cy * nextZoom - midY);
-        });
-      }
-    };
-
-    const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
-        pinch = null;
-      }
-    };
-
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
-    el.addEventListener('touchend', onTouchEnd, { passive: true });
-    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
-
-    return () => {
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchmove', onTouchMove);
-      el.removeEventListener('touchend', onTouchEnd);
-      el.removeEventListener('touchcancel', onTouchEnd);
-    };
-  }, [isFullscreen]);
+  // 공용 두 손가락 핀치 줌 훅 연동 (35% ~ 150%)
+  usePinchZoom({
+    scrollRef,
+    zoom,
+    setZoom,
+    minZoom: 0.35,
+    maxZoom: 1.5,
+    deps: [isFullscreen],
+  });
 
   // 현재 본선 트리에 배치된 모든 선수와 각 선수의 라운드별 경기·상대 이력 인덱싱
   const playerMap = useMemo(() => {
@@ -239,57 +173,8 @@ export function BracketTreeView({
     return set;
   }, [activeTrackId, playerMap, rounds]);
 
-  // 최종 입상(우승 / 준우승 / 4강 / 8강) 자동 집계
-  const { placementMap, podium } = useMemo(() => {
-    const map = new Map<string, PlacementRank>();
-    const pod: {
-      champion: RawEntry | null;
-      runnerUp: RawEntry | null;
-      semis: RawEntry[];
-      quarters: RawEntry[];
-    } = { champion: null, runnerUp: null, semis: [], quarters: [] };
-
-    const L = rounds.length;
-    if (L === 0) return { placementMap: map, podium: pod };
-
-    // 결승 -> 우승 / 준우승
-    const finalMatch = rounds[L - 1]?.matches[0];
-    if (finalMatch?.winner?.entry) {
-      pod.champion = finalMatch.winner.entry;
-      map.set(finalMatch.winner.entry.id, '우승');
-      const loser = finalMatch.winner === finalMatch.slot1 ? finalMatch.slot2 : finalMatch.slot1;
-      if (loser?.entry) {
-        pod.runnerUp = loser.entry;
-        map.set(loser.entry.id, '준우승');
-      }
-    }
-
-    // 4강 탈락자 -> 4강 (공동 3위)
-    if (L >= 2) {
-      rounds[L - 2].matches.forEach((m) => {
-        if (!m.winner) return;
-        const loser = m.winner === m.slot1 ? m.slot2 : m.slot1;
-        if (loser?.entry && !map.has(loser.entry.id)) {
-          pod.semis.push(loser.entry);
-          map.set(loser.entry.id, '4강');
-        }
-      });
-    }
-
-    // 8강 탈락자 -> 8강
-    if (L >= 3) {
-      rounds[L - 3].matches.forEach((m) => {
-        if (!m.winner) return;
-        const loser = m.winner === m.slot1 ? m.slot2 : m.slot1;
-        if (loser?.entry && !map.has(loser.entry.id)) {
-          pod.quarters.push(loser.entry);
-          map.set(loser.entry.id, '8강');
-        }
-      });
-    }
-
-    return { placementMap: map, podium: pod };
-  }, [rounds]);
+  // 최종 입상(우승 / 준우승 / 4강 / 8강) 공용 코어 함수로 자동 집계
+  const { placementMap, podium } = useMemo(() => computePodiumAndPlacements(rounds), [rounds]);
 
   if (!rounds.length) return null;
 

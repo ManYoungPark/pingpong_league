@@ -19,7 +19,6 @@ import { parseTournamentExcel } from '../../core/excelParser';
 import {
   buildMainBracket,
   computeGroupStandings,
-  getGroupMatchPairs,
   simulateRandomBracketScores,
   simulateRandomGroupScores,
   type DaejeonTournamentDataset,
@@ -27,6 +26,9 @@ import {
   type RawDivision,
   type RawEntry,
 } from '../../core/tournamentEngine';
+import { BracketRoundCards } from '../../components/tournament/BracketRoundCards';
+import { GroupLeagueCard } from '../../components/tournament/GroupLeagueCard';
+import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
 import { BracketTreeView } from './BracketTreeView';
 
 const DEFAULT_DATASET = rawDataset as DaejeonTournamentDataset;
@@ -38,15 +40,6 @@ interface SearchHit {
   groupNo: number;
   entry: RawEntry;
 }
-
-const SCORE_OPTIONS: { label: string; s1: number; s2: number }[] = [
-  { label: '3 - 0', s1: 3, s2: 0 },
-  { label: '3 - 1', s1: 3, s2: 1 },
-  { label: '3 - 2', s1: 3, s2: 2 },
-  { label: '0 - 3', s1: 0, s2: 3 },
-  { label: '1 - 3', s1: 1, s2: 3 },
-  { label: '2 - 3', s1: 2, s2: 3 },
-];
 
 export function TournamentBoard() {
   const [dataset, setDataset] = useState<DaejeonTournamentDataset>(DEFAULT_DATASET);
@@ -77,13 +70,7 @@ export function TournamentBoard() {
   >({});
 
   // 스코어 입력 모달 상태
-  const [scoreModal, setScoreModal] = useState<{
-    kind: 'group' | 'bracket';
-    key: string;
-    title: string;
-    p1Label: string;
-    p2Label: string;
-  } | null>(null);
+  const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
 
   const stats = useMemo(() => {
     let singlesPlayers = 0;
@@ -217,9 +204,6 @@ export function TournamentBoard() {
   const mainBracket = useMemo(() => {
     return buildMainBracket(currentDiv, curGroupScores, curBracketScores);
   }, [currentDiv, curGroupScores, curBracketScores]);
-
-  const safeRoundIdx = Math.min(selectedRoundIdx, Math.max(0, mainBracket.rounds.length - 1));
-  const activeRound = mainBracket.rounds[safeRoundIdx];
 
   const handleCategoryChange = (cat: 'singles_m' | 'singles_f' | 'team') => {
     setCatFilter(cat);
@@ -531,160 +515,16 @@ export function TournamentBoard() {
         {/* ================================================================= */}
         {stageTab === 'group' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {currentDiv.groups.map((group) => {
-              const pairs = getGroupMatchPairs(group);
-              const { standings, completedCount, totalMatches, isComplete } = computeGroupStandings(
-                group,
-                curGroupScores
-              );
-              const isHighlighted = highlightedGroupNo === group.groupNo;
-
-              return (
-                <article
-                  key={group.groupNo}
-                  id={`group-card-${group.groupNo}`}
-                  className={`bg-white rounded-2xl border-2 p-4 shadow-sm transition ${
-                    isHighlighted
-                      ? 'border-blue-600 ring-4 ring-blue-100'
-                      : isComplete
-                      ? 'border-emerald-300'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="bg-slate-900 text-white text-xs font-black px-2.5 py-1 rounded-lg">
-                        {group.groupNo}조
-                      </span>
-                      <span className="text-xs font-bold text-slate-500">
-                        {group.entries.length}
-                        {currentDiv.eventType === 'team' ? '팀' : '명'} · 상위 2
-                        {currentDiv.eventType === 'team' ? '팀' : '명'} 본선
-                      </span>
-                    </div>
-                    <span
-                      className={`text-xs font-extrabold px-2 py-0.5 rounded-full ${
-                        isComplete
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-slate-100 text-slate-500'
-                      }`}
-                    >
-                      {isComplete ? '✅ 완료' : `${completedCount}/${totalMatches}경기`}
-                    </span>
-                  </div>
-
-                  {/* 조별 순위표 */}
-                  <div className="space-y-1.5 mb-3">
-                    {standings.map((st) => (
-                      <div
-                        key={st.entry.id}
-                        className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2 ${
-                          st.qualified
-                            ? 'bg-blue-50/70 border-blue-200'
-                            : isComplete
-                            ? 'bg-slate-50 border-slate-200 opacity-70'
-                            : 'bg-slate-50/50 border-slate-200'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            {st.rank && (
-                              <span
-                                className={`text-[11px] font-black px-1.5 py-0.5 rounded ${
-                                  st.rank === 1
-                                    ? 'bg-amber-400 text-slate-950'
-                                    : st.rank === 2
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-slate-200 text-slate-600'
-                                }`}
-                              >
-                                {st.rank}위
-                              </span>
-                            )}
-                            <span className="text-sm font-black text-slate-900 truncate">
-                              {st.entry.name}
-                            </span>
-                            {st.entry.grade && (
-                              <span className="text-[11px] font-extrabold text-blue-600">
-                                {st.entry.grade}
-                              </span>
-                            )}
-                          </div>
-                          {currentDiv.eventType === 'singles' ? (
-                            <div className="text-[11.5px] font-semibold text-slate-500 truncate">
-                              {st.entry.club}
-                            </div>
-                          ) : (
-                            st.entry.roster && (
-                              <div className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
-                                {st.entry.roster.map((r) => `${r.name}(${r.grade})`).join(' · ')}
-                              </div>
-                            )
-                          )}
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="text-xs font-black text-slate-800">
-                            {st.played > 0 ? `${st.wins}승 ${st.losses}패` : '-'}
-                          </div>
-                          <div className="text-[11px] font-bold text-slate-500">
-                            {st.qualified
-                              ? st.rank === 1
-                                ? '🏆 본선(1위)'
-                                : '✅ 본선(2위)'
-                              : isComplete
-                              ? '탈락'
-                              : st.played > 0
-                              ? `득실 ${st.setDiff >= 0 ? '+' : ''}${st.setDiff}`
-                              : '대기'}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* 조별 경기 스코어 입력 버튼 (3경기) */}
-                  <div className="pt-2.5 border-t border-dashed border-slate-200 space-y-1.5">
-                    {pairs.map((p) => {
-                      const sc = curGroupScores[p.matchKey];
-                      return (
-                        <button
-                          key={p.matchKey}
-                          onClick={() =>
-                            setScoreModal({
-                              kind: 'group',
-                              key: p.matchKey,
-                              title: `${group.groupNo}조 예선 경기 결과 입력`,
-                              p1Label: p.e1.name,
-                              p2Label: p.e2.name,
-                            })
-                          }
-                          className={`w-full px-2.5 py-2 rounded-lg border text-xs font-bold grid grid-cols-[1fr_auto_1fr] items-center gap-2 transition ${
-                            sc
-                              ? 'bg-white border-emerald-200 hover:border-emerald-400'
-                              : 'bg-slate-50 border-slate-200 hover:border-blue-400 hover:bg-blue-50/40'
-                          }`}
-                        >
-                          <span className={`truncate text-left ${sc && sc.s1 > sc.s2 ? 'text-blue-700 font-black' : 'text-slate-700'}`}>
-                            {p.e1.name}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded font-black text-center min-w-[54px] shrink-0 ${
-                              sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {sc ? `${sc.s1} : ${sc.s2}` : '점수 입력'}
-                          </span>
-                          <span className={`truncate text-right ${sc && sc.s2 > sc.s1 ? 'text-blue-700 font-black' : 'text-slate-700'}`}>
-                            {p.e2.name}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </article>
-              );
-            })}
+            {currentDiv.groups.map((group) => (
+              <GroupLeagueCard
+                key={group.groupNo}
+                group={group}
+                eventType={currentDiv.eventType}
+                scores={curGroupScores}
+                isHighlighted={highlightedGroupNo === group.groupNo}
+                onOpenScoreModal={setScoreModal}
+              />
+            ))}
           </div>
         )}
 
@@ -760,161 +600,32 @@ export function TournamentBoard() {
                 }
               />
             ) : (
-              <>
-            {/* 라운드 탭 스위처 (128강 / 64강 / 32강 / 16강 / 8강 / 4강 / 결승) */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {mainBracket.rounds.map((r, idx) => (
-                <button
-                  key={r.roundName}
-                  onClick={() => setSelectedRoundIdx(idx)}
-                  className={`px-4 py-2 rounded-full text-sm font-black whitespace-nowrap border transition ${
-                    safeRoundIdx === idx
-                      ? 'bg-blue-600 text-white border-blue-600 shadow'
-                      : 'bg-white text-slate-600 border-slate-300 hover:border-blue-400'
-                  }`}
-                >
-                  {r.roundName} ({r.matches.length})
-                </button>
-              ))}
-            </div>
-
-            {/* 선택 라운드 매치 카드 그리드 */}
-            {activeRound && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {activeRound.matches.map((m) => {
-                  const isByeMatch = m.slot1.isBye || m.slot2.isBye;
-                  const canInput = !isByeMatch && Boolean(m.slot1.entry && m.slot2.entry);
-
-                  return (
-                    <div
-                      key={m.matchId}
-                      onClick={() => {
-                        if (!canInput) return;
-                        setScoreModal({
-                          kind: 'bracket',
-                          key: m.matchId,
-                          title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
-                          p1Label: m.slot1.entry!.name,
-                          p2Label: m.slot2.entry!.name,
-                        });
-                      }}
-                      className={`bg-white rounded-2xl border-2 p-4 shadow-sm transition ${
-                        canInput ? 'cursor-pointer hover:border-blue-500' : ''
-                      } ${
-                        m.winner
-                          ? 'border-emerald-300'
-                          : isByeMatch
-                          ? 'border-slate-200 bg-slate-50'
-                          : 'border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs font-extrabold text-slate-500 mb-2.5">
-                        <span>
-                          {m.roundName} · 제 {m.matchNo}경기
-                        </span>
-                        <span className={m.winner ? 'text-emerald-600' : canInput ? 'text-blue-600' : 'text-slate-400'}>
-                          {isByeMatch
-                            ? '부전승 (BYE)'
-                            : m.score
-                            ? `✅ ${m.score.s1} : ${m.score.s2}`
-                            : canInput
-                            ? '터치하여 점수 입력'
-                            : '진출자 대기'}
-                        </span>
-                      </div>
-
-                      <div className="space-y-2">
-                        {[
-                          { slot: m.slot1, isWin: m.winner === m.slot1, score: m.score?.s1 },
-                          { slot: m.slot2, isWin: m.winner === m.slot2, score: m.score?.s2 },
-                        ].map((row, idx) => (
-                          <div
-                            key={idx}
-                            className={`rounded-xl px-3 py-2.5 border flex items-center justify-between gap-2 ${
-                              row.slot.isBye
-                                ? 'bg-slate-100 border-slate-200 text-slate-400'
-                                : row.isWin
-                                ? 'bg-blue-50 border-blue-400'
-                                : 'bg-slate-50 border-slate-200'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-extrabold text-slate-500">
-                                {row.slot.label}
-                              </div>
-                              <div
-                                className={`text-sm font-black truncate ${
-                                  row.slot.isBye
-                                    ? 'text-slate-400'
-                                    : row.isWin
-                                    ? 'text-blue-700'
-                                    : 'text-slate-900'
-                                }`}
-                              >
-                                {row.slot.isBye
-                                  ? 'BYE (부전승)'
-                                  : row.slot.entry
-                                  ? `${row.slot.entry.name} ${row.slot.entry.grade}`
-                                  : `${row.slot.label} 대기 중`}
-                              </div>
-                              {row.slot.entry && currentDiv.eventType === 'singles' && (
-                                <div className="text-[11px] font-semibold text-slate-500 truncate">
-                                  {row.slot.entry.club}
-                                </div>
-                              )}
-                            </div>
-                            {row.score !== undefined && (
-                              <span className="text-base font-black text-slate-900 px-2">
-                                {row.score}
-                              </span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-              </>
+              <BracketRoundCards
+                rounds={mainBracket.rounds}
+                selectedRoundIdx={selectedRoundIdx}
+                onSelectRoundIdx={setSelectedRoundIdx}
+                eventType={currentDiv.eventType}
+                onSelectMatch={(m) =>
+                  setScoreModal({
+                    kind: 'bracket',
+                    key: m.matchId,
+                    title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                    p1Label: m.slot1.entry!.name,
+                    p2Label: m.slot2.entry!.name,
+                  })
+                }
+              />
             )}
           </div>
         )}
       </main>
 
-      {/* 원터치 세트 스코어 입력 모달 */}
-      {scoreModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
-          onClick={() => setScoreModal(null)}
-        >
-          <div
-            className="bg-white rounded-2xl p-5 w-full max-w-sm shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center mb-1">
-              <span className="text-xs font-extrabold text-blue-600">{scoreModal.title}</span>
-              <button onClick={() => setScoreModal(null)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <h3 className="text-lg font-black text-slate-900 mb-3">
-              {scoreModal.p1Label} vs {scoreModal.p2Label}
-            </h3>
-            <div className="grid grid-cols-2 gap-2">
-              {SCORE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.label}
-                  onClick={() => applyScore(opt.s1, opt.s2)}
-                  className="h-12 rounded-xl border-2 border-slate-200 hover:border-blue-600 hover:bg-blue-50 font-black text-sm text-slate-800"
-                >
-                  {opt.s1 > opt.s2 ? `${scoreModal.p1Label} 승` : `${scoreModal.p2Label} 승`} ({opt.label})
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 공용 원터치 세트 스코어 입력 모달 */}
+      <ScoreInputModal
+        modal={scoreModal}
+        onClose={() => setScoreModal(null)}
+        onApply={applyScore}
+      />
     </div>
   );
 }
