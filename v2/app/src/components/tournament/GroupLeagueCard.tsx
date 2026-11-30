@@ -223,21 +223,21 @@ export function GroupLeagueCompactRow({
           : 'bg-white hover:bg-slate-50/70'
       }`}
     >
-      {/* 1줄 요약 헤더 (고정 균등 열 + '|' 구분선 · 클릭 시 상세 점수 펼침/접힘) */}
+      {/* 1줄 요약 헤더 (고정 균등 열 + '|' 구분선 · 모바일에서도 이름 100% 표시) */}
       <button
         type="button"
         onClick={onToggleExpand}
-        className="w-full px-2 sm:px-2.5 py-1.5 flex items-center gap-1.5 sm:gap-2 text-left"
+        className="w-full px-1.5 sm:px-2.5 py-1.5 flex items-center gap-1 sm:gap-2 text-left"
       >
         <span
-          className={`text-[11px] sm:text-xs font-black px-2 py-0.5 rounded-md shrink-0 min-w-[40px] sm:min-w-[46px] text-center ${
+          className={`text-[11px] sm:text-xs font-black px-1.5 sm:px-2 py-0.5 rounded-md shrink-0 min-w-[32px] sm:min-w-[44px] text-center ${
             isComplete ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
           }`}
         >
           {group.groupNo}조
         </span>
 
-        {/* 고정 균등 열(1/N) + 세로 '|' 구분선 — PC·모바일 모두 열 위치 100% 일치 */}
+        {/* 고정 균등 열(1/N) + 세로 '|' 구분선 — 모바일은 동호회명 생략해 이름 100% 확보 */}
         <div
           className="flex-1 min-w-0 grid items-center divide-x divide-slate-300"
           style={{ gridTemplateColumns: `repeat(${Math.max(standings.length, 1)}, minmax(0, 1fr))` }}
@@ -247,7 +247,7 @@ export function GroupLeagueCompactRow({
             return (
               <div
                 key={st.entry.id}
-                className={`min-w-0 px-1.5 sm:px-2.5 py-0.5 ${
+                className={`min-w-0 px-1 sm:px-2.5 py-0.5 ${
                   st.qualified
                     ? 'bg-blue-50/70 rounded-sm'
                     : isComplete
@@ -255,27 +255,26 @@ export function GroupLeagueCompactRow({
                     : ''
                 }`}
               >
-                <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    {hasRank && (
-                      <span
-                        className={`text-[9px] sm:text-[10px] font-black px-1 rounded shrink-0 ${
-                          st.rank === 1
-                            ? 'bg-amber-400 text-slate-950'
-                            : st.rank === 2
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {st.rank}위
-                      </span>
-                    )}
-                    <span className="text-xs sm:text-[13px] font-black text-slate-900 truncate">
-                      {st.entry.name}
+                <div className="flex items-center sm:items-baseline gap-1 min-w-0">
+                  {hasRank && (
+                    <span
+                      className={`text-[10px] font-black px-1 rounded shrink-0 leading-4 ${
+                        st.rank === 1
+                          ? 'bg-amber-400 text-slate-950'
+                          : st.rank === 2
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="sm:hidden">{st.rank}</span>
+                      <span className="hidden sm:inline">{st.rank}위</span>
                     </span>
-                  </div>
+                  )}
+                  <span className="text-[12.5px] sm:text-[13px] font-black text-slate-900 truncate">
+                    {st.entry.name}
+                  </span>
                   {eventType === 'singles' && st.entry.club && (
-                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 truncate">
+                    <span className="hidden sm:inline text-[11px] font-semibold text-slate-500 truncate">
                       ({st.entry.club})
                     </span>
                   )}
@@ -290,22 +289,27 @@ export function GroupLeagueCompactRow({
           })}
         </div>
 
-        {/* 우측 진행률 + 펼침 화살표 */}
-        <div className="flex items-center gap-1 shrink-0">
-          <span
-            className={`text-[10px] sm:text-[11px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-full min-w-[34px] text-center ${
-              isComplete
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-slate-100 text-slate-500'
-            }`}
-          >
-            {isComplete ? '완료' : `${completedCount}/${totalMatches}`}
-          </span>
-          {isExpanded ? (
-            <ChevronUp className="w-4 h-4 text-slate-500" />
+        {/* 우측 진행률 기호 (완료 시 ✓ 기호로 자리 최소화) + PC 펼침 화살표 */}
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {isComplete ? (
+            <span
+              title="예선 완료"
+              className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-300 text-[11px] font-black inline-flex items-center justify-center"
+            >
+              ✓
+            </span>
           ) : (
-            <ChevronDown className="w-4 h-4 text-slate-400" />
+            <span className="text-[10px] font-extrabold px-1 py-0.5 rounded bg-slate-100 text-slate-500 min-w-[24px] text-center">
+              {completedCount}/{totalMatches}
+            </span>
           )}
+          <span className="hidden sm:inline-flex">
+            {isExpanded ? (
+              <ChevronUp className="w-4 h-4 text-slate-500" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400" />
+            )}
+          </span>
         </div>
       </button>
 
