@@ -46,6 +46,7 @@ import {
   checkLiveBoardsDb,
   clearBoardScoresInDb,
   deleteSingleMatchScoreFromDb,
+  finalizeBoardAnalyticsToDb,
   loadBoardBySlug,
   saveBoardToDb,
   upsertBulkScoresToDb,
@@ -63,6 +64,7 @@ import { BracketTreeView } from '../tournament/BracketTreeView';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
+import { ClubAnalyticsDashboard } from '../../components/club/ClubAnalyticsDashboard';
 
 const CLUB_PIN = '1111';
 const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
@@ -149,7 +151,7 @@ export function ClubLeagueBoard() {
   const [lowerBracketScores, setLowerBracketScores] = useState<Record<string, GroupMatchScore>>({});
 
   // UI 탭 & 모달 상태
-  const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket'>('group');
+  const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'dashboard'>('group');
   const [bracketDivision, setBracketDivision] = useState<'upper' | 'lower'>('upper');
   const [groupViewMode, setGroupViewMode] = useState<'compact' | 'cards'>('compact');
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
@@ -664,15 +666,15 @@ export function ClubLeagueBoard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 pt-4 space-y-4">
-        {/* 3대 탭: [출석·조편성] [예선 조별리그] [상/하위부 본선] */}
-        <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
+        {/* 4대 탭: [출석·조편성] [예선 조별리그] [상/하위부 본선] [동호회 대시보드] */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
           <button
             onClick={() => setMainTab('setup')}
             className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
               mainTab === 'setup' ? 'bg-white text-indigo-700 shadow' : 'text-slate-600'
             }`}
           >
-            <Users className="w-4 h-4" /> 회원 · 출석 · 조편성 ({selectedIds.size}명)
+            <Users className="w-4 h-4" /> 출석 · 조편성 ({selectedIds.size})
           </button>
           <button
             onClick={() => setMainTab('group')}
@@ -680,7 +682,7 @@ export function ClubLeagueBoard() {
               mainTab === 'group' ? 'bg-white text-blue-700 shadow' : 'text-slate-600'
             }`}
           >
-            <ClipboardList className="w-4 h-4" /> 예선 리그 ({completedGroupsCount}/{groups.length}조)
+            <ClipboardList className="w-4 h-4" /> 예선 ({completedGroupsCount}/{groups.length}조)
           </button>
           <button
             onClick={() => setMainTab('bracket')}
@@ -689,6 +691,14 @@ export function ClubLeagueBoard() {
             }`}
           >
             <Trophy className="w-4 h-4" /> 상·하위부 본선
+          </button>
+          <button
+            onClick={() => setMainTab('dashboard')}
+            className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mainTab === 'dashboard' ? 'bg-white text-rose-700 shadow' : 'text-slate-600'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" /> 동호회 대시보드
           </button>
         </div>
 
@@ -1059,6 +1069,39 @@ export function ClubLeagueBoard() {
               />
             )}
           </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 4: 우리 동호회 전용 누적 통계 대시보드 (레이더 · 랭킹 · H2H) */}
+        {/* ================================================================= */}
+        {mainTab === 'dashboard' && (
+          <ClubAnalyticsDashboard
+            clubSlug={clubSlug}
+            clubName={clubName}
+            currentBoardSlug={boardSlug}
+            dataset={dataset}
+            groupScores={groupScores}
+            bracketScores={mergedBracketScores}
+            members={members}
+            isOfficer={isOfficer}
+            onSettleCurrentToDb={async () => {
+              const res = await finalizeBoardAnalyticsToDb({
+                slug: boardSlug,
+                dataset,
+                groupScoresByDiv: { 'club-main': groupScores },
+                bracketScoresByDiv: { 'club-main': mergedBracketScores },
+                markFinished: true,
+                tournamentType: 'club_league',
+              });
+              if (res.ok) {
+                flash(
+                  `✅ 오늘 리그 DB 누적 정산 완료! (입상 ${res.placementsCount} · 개인 ${res.playersCount}명 · ${res.matchesCount}경기)`
+                );
+              } else {
+                flash(`⚠️ DB 정산 실패: ${res.error || '연결 확인 필요'}`);
+              }
+            }}
+          />
         )}
       </main>
 

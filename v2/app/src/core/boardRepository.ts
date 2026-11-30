@@ -516,3 +516,83 @@ export async function finalizeBoardAnalyticsToDb(params: {
     };
   }
 }
+
+export interface ClubCumulativeDbData {
+  connected: boolean;
+  leagueCount: number;
+  placements: Array<{
+    board_slug: string;
+    entry_name: string;
+    placement: string;
+    medal_points: number;
+    match_date: string;
+  }>;
+  playerRows: Array<{
+    board_slug: string;
+    player_name: string;
+    grade: string;
+    played: number;
+    wins: number;
+    losses: number;
+    sets_won: number;
+    sets_lost: number;
+    best_placement: string;
+    match_date: string;
+  }>;
+  h2hRows: Array<{
+    board_slug: string;
+    kind: 'group' | 'bracket';
+    round_label: string;
+    p1_name: string;
+    p2_name: string;
+    s1: number;
+    s2: number;
+    winner_name: string;
+    is_co_champion: boolean;
+    match_date: string;
+  }>;
+}
+
+/** 특정 동호회(club-{slug}-%)의 역대 누적 통계(입상·개인전적·상대전적) 일괄 조회 */
+export async function loadClubCumulativeStats(clubSlug: string): Promise<ClubCumulativeDbData> {
+  const prefix = `club-${clubSlug}-%`;
+  try {
+    const [pRes, sRes, hRes] = await Promise.all([
+      sbV2
+        .from('board_placements')
+        .select('board_slug, entry_name, placement, medal_points, match_date')
+        .like('board_slug', prefix),
+      sbV2
+        .from('player_board_stats')
+        .select('board_slug, player_name, grade, played, wins, losses, sets_won, sets_lost, best_placement, match_date')
+        .like('board_slug', prefix),
+      sbV2
+        .from('head_to_head_logs')
+        .select('board_slug, kind, round_label, p1_name, p2_name, s1, s2, winner_name, is_co_champion, match_date')
+        .like('board_slug', prefix),
+    ]);
+
+    if (pRes.error || sRes.error || hRes.error) {
+      return { connected: false, leagueCount: 0, placements: [], playerRows: [], h2hRows: [] };
+    }
+
+    const placements = (pRes.data || []) as ClubCumulativeDbData['placements'];
+    const playerRows = (sRes.data || []) as ClubCumulativeDbData['playerRows'];
+    const h2hRows = (hRes.data || []) as ClubCumulativeDbData['h2hRows'];
+
+    const slugs = new Set<string>();
+    placements.forEach((x) => slugs.add(x.board_slug));
+    playerRows.forEach((x) => slugs.add(x.board_slug));
+    h2hRows.forEach((x) => slugs.add(x.board_slug));
+
+    return {
+      connected: true,
+      leagueCount: slugs.size,
+      placements,
+      playerRows,
+      h2hRows,
+    };
+  } catch {
+    return { connected: false, leagueCount: 0, placements: [], playerRows: [], h2hRows: [] };
+  }
+}
