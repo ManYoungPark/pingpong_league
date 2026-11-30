@@ -33,11 +33,11 @@ interface BracketTreeViewProps {
   onSimulateBracket?: () => void;
 }
 
-const CARD_W = 216;
-const CARD_H = 74;
-const UNIT_H = 92; // Round 0 vertical pitch per match
-const CONN_W = 34;
-const BADGE_COL_W = 60; // 좌측 입상 배지(우승/준우승/4강/8강) 전용 여백
+const UNIT_H = 70; // Round 0 vertical pitch per match (다이어트: 92 -> 70)
+const CONN_W = 22; // 연결선 폭 (34 -> 22)
+const BADGE_COL_W = 46; // 좌/우 입상 배지 여백 (60 -> 46)
+const CHAMP_W = 148;
+const CHAMP_H = 68;
 
 export function BracketTreeView({
   rounds,
@@ -57,14 +57,13 @@ export function BracketTreeView({
 
   const computeDefaultZoom = (split = isSplit) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    if (isMobile) return r1Count >= 64 ? 0.55 : 0.65;
+    if (isMobile) return r1Count >= 64 ? 0.65 : 0.8;
     if (split) {
-      if (r1Count >= 64) return 0.5;
-      if (r1Count >= 32) return 0.6;
-      if (r1Count >= 16) return 0.7;
-      return 0.85;
+      if (r1Count >= 64) return 0.7;
+      if (r1Count >= 32) return 0.85;
+      return 0.95;
     }
-    return r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
+    return r1Count >= 64 ? 0.85 : 1;
   };
   const [zoom, setZoom] = useState<number>(() => computeDefaultZoom(computeDefaultLayout() === 'split'));
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -199,18 +198,42 @@ export function BracketTreeView({
   const halfRounds = finalRoundIdx; // 결승 이전 라운드 수
   const halfFirstRoundCount = Math.max(1, firstRoundCount / 2);
 
-  // 레이아웃 모드별 캔버스 크기 및 좌표 계산 함수
-  const totalHeight = isSplit
-    ? Math.max(halfFirstRoundCount * UNIT_H, 260)
-    : firstRoundCount * UNIT_H;
+  // A안(전체 슬림) + B안(2라운드부터 초슬림 1줄 카드) 가변 폭/높이
+  const r0CardW = eventType === 'team' ? 176 : 148;
+  const nextCardW = eventType === 'team' ? 142 : 114;
+  const getRoundW = (rIdx: number) => (rIdx === 0 ? r0CardW : nextCardW);
+  const getRoundH = (rIdx: number) => (rIdx === 0 ? 58 : 50);
+  const getRowOffset = (rIdx: number) => getRoundH(rIdx) / 4;
 
-  const centerFinalX = BADGE_COL_W + halfRounds * (CARD_W + CONN_W);
-  const rightBadgeX =
-    BADGE_COL_W + (2 * halfRounds + 1) * CARD_W + 2 * halfRounds * CONN_W + 8;
+  // 단방향 & 좌우대칭 각 라운드 X 좌표 사전 계산
+  const leftColXs: number[] = [];
+  for (let r = 0; r < rounds.length; r++) {
+    leftColXs[r] = r === 0 ? BADGE_COL_W : leftColXs[r - 1] + getRoundW(r - 1) + CONN_W;
+  }
+
+  const centerFinalX =
+    halfRounds > 0 ? leftColXs[halfRounds - 1] + getRoundW(halfRounds - 1) + CONN_W : BADGE_COL_W;
+
+  const rightColXs: number[] = new Array(rounds.length).fill(0);
+  if (isSplit) {
+    for (let r = halfRounds - 1; r >= 0; r--) {
+      rightColXs[r] =
+        r === halfRounds - 1
+          ? centerFinalX + getRoundW(finalRoundIdx) + CONN_W
+          : rightColXs[r + 1] + getRoundW(r + 1) + CONN_W;
+    }
+  }
+
+  const rightBadgeX = isSplit ? rightColXs[0] + getRoundW(0) + 6 : 0;
+
+  // 레이아웃 모드별 캔버스 크기
+  const totalHeight = isSplit
+    ? Math.max(halfFirstRoundCount * UNIT_H, 230)
+    : firstRoundCount * UNIT_H;
 
   const totalWidth = isSplit
     ? rightBadgeX + BADGE_COL_W
-    : BADGE_COL_W + rounds.length * (CARD_W + CONN_W) + 210;
+    : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W + CHAMP_W + 12;
 
   const isRightSideMatch = (rIdx: number, mIdx: number) => {
     if (!isSplit || rIdx === finalRoundIdx) return false;
@@ -219,13 +242,9 @@ export function BracketTreeView({
   };
 
   const getMatchX = (rIdx: number, mIdx: number) => {
-    if (!isSplit) return BADGE_COL_W + rIdx * (CARD_W + CONN_W);
+    if (!isSplit) return leftColXs[rIdx];
     if (rIdx === finalRoundIdx) return centerFinalX;
-    if (isRightSideMatch(rIdx, mIdx)) {
-      const mirroredCol = halfRounds - 1 - rIdx;
-      return centerFinalX + CARD_W + CONN_W + mirroredCol * (CARD_W + CONN_W);
-    }
-    return BADGE_COL_W + rIdx * (CARD_W + CONN_W);
+    return isRightSideMatch(rIdx, mIdx) ? rightColXs[rIdx] : leftColXs[rIdx];
   };
 
   const getMatchCenterY = (rIdx: number, mIdx: number) => {
@@ -233,7 +252,7 @@ export function BracketTreeView({
       return (mIdx + 0.5) * Math.pow(2, rIdx) * UNIT_H;
     }
     if (rIdx === finalRoundIdx) {
-      return Math.max(totalHeight / 2 + 24, 150);
+      return Math.max(totalHeight / 2 + 26, 145);
     }
     const half = rounds[rIdx].matches.length / 2;
     const localIdx = mIdx >= half ? mIdx - half : mIdx;
@@ -242,59 +261,67 @@ export function BracketTreeView({
     return yOffset + (localIdx + 0.5) * Math.pow(2, rIdx) * UNIT_H;
   };
 
-  // 승자가 위쪽 슬롯이면 상단 행(-18px), 아래쪽 슬롯이면 하단 행(+18px)에서 선이 출발하도록 계산
-  const getWinnerExitY = (m: BracketMatch | undefined, centerY: number) => {
+  // 승자가 위쪽 슬롯이면 상단 행(-rowOffset), 아래쪽 슬롯이면 하단 행(+rowOffset)에서 선이 출발
+  const getWinnerExitY = (m: BracketMatch | undefined, centerY: number, rIdx: number) => {
+    const off = getRowOffset(rIdx);
     if (!m?.winner) return centerY;
-    if (m.winner === m.slot1) return centerY - 18;
-    if (m.winner === m.slot2) return centerY + 18;
+    if (m.winner === m.slot1) return centerY - off;
+    if (m.winner === m.slot2) return centerY + off;
     return centerY;
   };
 
-  const getLoserExitY = (m: BracketMatch | undefined, centerY: number) => {
+  const getLoserExitY = (m: BracketMatch | undefined, centerY: number, rIdx: number) => {
+    const off = getRowOffset(rIdx);
     if (!m?.winner) return null;
-    if (m.winner === m.slot1) return centerY + 18;
-    if (m.winner === m.slot2) return centerY - 18;
+    if (m.winner === m.slot1) return centerY + off;
+    if (m.winner === m.slot2) return centerY - off;
     return null;
   };
 
   // 선 색상 규칙: 4강 이상(우승=빨강, 준우승=파랑, 4강=초록) 전용 색, 일반 승자=주황 실선, 탈락=회색 점선
   const getLineStyle = (winnerId: string | null, matchId?: string) => {
     if (activeTrackId && winnerId === activeTrackId) {
-      return { stroke: '#db2777', width: 3.8, priority: 5 };
+      return { stroke: '#db2777', width: 3.6, priority: 5 };
     }
     if (activeTrackId && matchId && trackedOpponentMatchIds.has(matchId)) {
-      return { stroke: '#9333ea', width: 2.8, priority: 4 };
+      return { stroke: '#9333ea', width: 2.6, priority: 4 };
     }
     const rank = winnerId ? placementMap.get(winnerId) : undefined;
     if (rank === '우승') {
-      return { stroke: '#dc2626', width: 3.6, priority: 4 };
+      return { stroke: '#dc2626', width: 3.4, priority: 4 };
     }
     if (rank === '준우승') {
-      return { stroke: '#2563eb', width: 3.1, priority: 3 };
+      return { stroke: '#2563eb', width: 2.9, priority: 3 };
     }
     if (rank === '4강') {
-      return { stroke: '#059669', width: 2.7, priority: 2 };
+      return { stroke: '#059669', width: 2.5, priority: 2 };
     }
     if (winnerId) {
-      return { stroke: '#ea580c', width: 2.1, priority: 1 };
+      return { stroke: '#ea580c', width: 2.0, priority: 1 };
     }
-    return { stroke: '#cbd5e1', width: 1.4, priority: 0 };
+    return { stroke: '#cbd5e1', width: 1.3, priority: 0 };
   };
 
-  const getColX = (rIdx: number) => BADGE_COL_W + rIdx * (CARD_W + CONN_W);
+  const getColX = (rIdx: number) =>
+    rIdx < leftColXs.length
+      ? leftColXs[rIdx]
+      : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W;
 
   const finalCenterY = getMatchCenterY(finalRoundIdx, 0);
-  const champX = isSplit ? centerFinalX + (CARD_W - 190) / 2 : getColX(rounds.length);
+  const champX = isSplit
+    ? centerFinalX + (getRoundW(finalRoundIdx) - CHAMP_W) / 2
+    : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W;
   const champTopY = isSplit
-    ? Math.max(44, 44 + finalCenterY - CARD_H / 2 - 102)
-    : 44 + finalCenterY - 40;
+    ? Math.max(40, 44 + finalCenterY - getRoundH(finalRoundIdx) / 2 - CHAMP_H - 18)
+    : 44 + finalCenterY - CHAMP_H / 2;
 
   const scrollToMatch = (rIdx: number, mIdx: number) => {
     const el = scrollRef.current;
     if (!el) return;
     const cy = getMatchCenterY(rIdx, mIdx);
     const mx = getMatchX(rIdx, mIdx);
-    const targetLeft = Math.max(0, mx * zoom - el.clientWidth / 2 + (CARD_W * zoom) / 2);
+    const mw = getRoundW(rIdx);
+    const targetLeft = Math.max(0, mx * zoom - el.clientWidth / 2 + (mw * zoom) / 2);
     const targetTop = Math.max(0, (44 + cy) * zoom - el.clientHeight / 2);
     el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
   };
@@ -312,14 +339,12 @@ export function BracketTreeView({
     const el = scrollRef.current;
     if (!el) return;
     const targetX =
-      isSplit && colIdx >= rounds.length
-        ? centerFinalX
-        : isSplit && colIdx === finalRoundIdx
-        ? centerFinalX
-        : getColX(colIdx);
-    const targetLeft = isSplit && colIdx >= finalRoundIdx
-      ? Math.max(0, targetX * zoom - el.clientWidth / 2 + (CARD_W * zoom) / 2)
-      : Math.max(0, targetX * zoom - 24);
+      isSplit && colIdx >= finalRoundIdx ? centerFinalX : getColX(colIdx);
+    const targetW = colIdx < rounds.length ? getRoundW(colIdx) : CHAMP_W;
+    const targetLeft =
+      isSplit && colIdx >= finalRoundIdx
+        ? Math.max(0, targetX * zoom - el.clientWidth / 2 + (targetW * zoom) / 2)
+        : Math.max(0, targetX * zoom - 24);
     const targetTop = centerVertical
       ? Math.max(0, (44 + finalCenterY) * zoom - el.clientHeight / 2)
       : el.scrollTop;
@@ -658,6 +683,7 @@ export function BracketTreeView({
             {isSplit ? (
               <>
                 {rounds.map((r, rIdx) => {
+                  const colW = getRoundW(rIdx);
                   if (rIdx === finalRoundIdx) {
                     return (
                       <div
@@ -666,11 +692,11 @@ export function BracketTreeView({
                           position: 'absolute',
                           left: `${centerFinalX}px`,
                           top: 0,
-                          width: `${CARD_W}px`,
+                          width: `${colW}px`,
                         }}
-                        className="h-8 rounded-lg bg-amber-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1 shadow-sm"
+                        className="h-7 rounded-md bg-amber-500 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
                       >
-                        <Trophy className="w-3.5 h-3.5" /> {r.roundName} · 최종 우승
+                        <Trophy className="w-3 h-3" /> {r.roundName}
                       </div>
                     );
                   }
@@ -684,22 +710,22 @@ export function BracketTreeView({
                           position: 'absolute',
                           left: `${leftX}px`,
                           top: 0,
-                          width: `${CARD_W}px`,
+                          width: `${colW}px`,
                         }}
-                        className="h-8 rounded-lg bg-slate-900 text-white text-xs font-black flex items-center justify-center shadow-sm"
+                        className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
                       >
-                        {r.roundName} 좌 ({halfCnt})
+                        {r.roundName} 좌({halfCnt})
                       </div>
                       <div
                         style={{
                           position: 'absolute',
                           left: `${rightX}px`,
                           top: 0,
-                          width: `${CARD_W}px`,
+                          width: `${colW}px`,
                         }}
-                        className="h-8 rounded-lg bg-slate-900 text-white text-xs font-black flex items-center justify-center shadow-sm"
+                        className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
                       >
-                        {r.roundName} 우 ({halfCnt})
+                        {r.roundName} 우({halfCnt})
                       </div>
                     </div>
                   );
@@ -714,11 +740,11 @@ export function BracketTreeView({
                       position: 'absolute',
                       left: `${getColX(rIdx)}px`,
                       top: 0,
-                      width: `${CARD_W}px`,
+                      width: `${getRoundW(rIdx)}px`,
                     }}
-                    className="h-8 rounded-lg bg-slate-900 text-white text-xs font-black flex items-center justify-center shadow-sm"
+                    className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
                   >
-                    {r.roundName} ({r.matches.length}경기)
+                    {r.roundName} ({r.matches.length})
                   </div>
                 ))}
                 <div
@@ -726,11 +752,11 @@ export function BracketTreeView({
                     position: 'absolute',
                     left: `${champX}px`,
                     top: 0,
-                    width: '190px',
+                    width: `${CHAMP_W}px`,
                   }}
-                  className="h-8 rounded-lg bg-amber-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1 shadow-sm"
+                  className="h-7 rounded-md bg-amber-500 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
                 >
-                  <Trophy className="w-3.5 h-3.5" /> 최종 우승
+                  <Trophy className="w-3 h-3" /> 최종 우승
                 </div>
               </>
             )}
@@ -746,6 +772,9 @@ export function BracketTreeView({
                   {rounds.map((r, rIdx) => {
                     if (rIdx >= rounds.length - 1) return null;
                     const nextMatches = rounds[rIdx + 1].matches;
+                    const curW = getRoundW(rIdx);
+                    const nextW = getRoundW(rIdx + 1);
+                    const nextOff = getRowOffset(rIdx + 1);
 
                     // 좌우 대칭 모드에서 4강(halfRounds - 1) -> 중앙 결승 연결 전용 처리
                     if (isSplit && rIdx === finalRoundIdx - 1) {
@@ -753,26 +782,26 @@ export function BracketTreeView({
                       const mRight = r.matches[1];
                       const yLeftC = getMatchCenterY(rIdx, 0);
                       const yRightC = getMatchCenterY(rIdx, 1);
-                      const yLeftStart = getWinnerExitY(mLeft, yLeftC);
-                      const yRightStart = getWinnerExitY(mRight, yRightC);
-                      const yLeftLose = getLoserExitY(mLeft, yLeftC);
-                      const yRightLose = getLoserExitY(mRight, yRightC);
+                      const yLeftStart = getWinnerExitY(mLeft, yLeftC, rIdx);
+                      const yRightStart = getWinnerExitY(mRight, yRightC, rIdx);
+                      const yLeftLose = getLoserExitY(mLeft, yLeftC, rIdx);
+                      const yRightLose = getLoserExitY(mRight, yRightC, rIdx);
 
-                      const leftX1 = getMatchX(rIdx, 0) + CARD_W;
+                      const leftX1 = getMatchX(rIdx, 0) + curW;
                       const leftMid = leftX1 + CONN_W / 2;
                       const leftX2 = centerFinalX;
 
                       const rightX1 = getMatchX(rIdx, 1);
                       const rightMid = rightX1 - CONN_W / 2;
-                      const rightX2 = centerFinalX + CARD_W;
+                      const rightX2 = centerFinalX + nextW;
 
                       const leftStyle = getLineStyle(mLeft?.winner?.entry?.id || null, mLeft?.matchId);
                       const rightStyle = getLineStyle(mRight?.winner?.entry?.id || null, mRight?.matchId);
                       const leftHl = leftStyle.priority >= 2;
                       const rightHl = rightStyle.priority >= 2;
 
-                      const yFinalTop = finalCenterY - 18;
-                      const yFinalBot = finalCenterY + 18;
+                      const yFinalTop = finalCenterY - nextOff;
+                      const yFinalBot = finalCenterY + nextOff;
 
                       return (
                         <g key={`conn-semi-final-${isHighlightPass ? 'h' : 'b'}`}>
@@ -781,7 +810,7 @@ export function BracketTreeView({
                               d={`M ${leftX1} ${yLeftLose} H ${leftMid} V ${yLeftStart}`}
                               fill="none"
                               stroke="#94a3b8"
-                              strokeWidth={1.6}
+                              strokeWidth={1.5}
                               strokeDasharray="4 3"
                             />
                           )}
@@ -790,7 +819,7 @@ export function BracketTreeView({
                               d={`M ${rightX1} ${yRightLose} H ${rightMid} V ${yRightStart}`}
                               fill="none"
                               stroke="#94a3b8"
-                              strokeWidth={1.6}
+                              strokeWidth={1.5}
                               strokeDasharray="4 3"
                             />
                           )}
@@ -825,18 +854,18 @@ export function BracketTreeView({
 
                       const x1 = isRight
                         ? getMatchX(rIdx, nextIdx * 2)
-                        : getMatchX(rIdx, nextIdx * 2) + CARD_W;
+                        : getMatchX(rIdx, nextIdx * 2) + curW;
                       const xMid = isRight ? x1 - CONN_W / 2 : x1 + CONN_W / 2;
                       const x2 = isRight
-                        ? getMatchX(rIdx + 1, nextIdx) + CARD_W
+                        ? getMatchX(rIdx + 1, nextIdx) + nextW
                         : getMatchX(rIdx + 1, nextIdx);
 
                       const yTopCenter = getMatchCenterY(rIdx, nextIdx * 2);
                       const yBotCenter = getMatchCenterY(rIdx, nextIdx * 2 + 1);
-                      const yTopStart = getWinnerExitY(mTop, yTopCenter);
-                      const yBotStart = getWinnerExitY(mBot, yBotCenter);
-                      const yTopLose = getLoserExitY(mTop, yTopCenter);
-                      const yBotLose = getLoserExitY(mBot, yBotCenter);
+                      const yTopStart = getWinnerExitY(mTop, yTopCenter, rIdx);
+                      const yBotStart = getWinnerExitY(mBot, yBotCenter, rIdx);
+                      const yTopLose = getLoserExitY(mTop, yTopCenter, rIdx);
+                      const yBotLose = getLoserExitY(mBot, yBotCenter, rIdx);
                       const yMid = (yTopCenter + yBotCenter) / 2;
 
                       const topId = mTop?.winner?.entry?.id || null;
@@ -847,19 +876,17 @@ export function BracketTreeView({
                       const topIsHl = topStyle.priority >= 2;
                       const botIsHl = botStyle.priority >= 2;
 
-                      // 다음 라운드 카드의 상단 슬롯(-18) / 하단 슬롯(+18)으로 정확히 연결
-                      const yNextTop = yMid - 18;
-                      const yNextBot = yMid + 18;
+                      const yNextTop = yMid - nextOff;
+                      const yNextBot = yMid + nextOff;
 
                       return (
                         <g key={`conn-${rIdx}-${nextIdx}-${isHighlightPass ? 'h' : 'b'}`}>
-                          {/* 탈락자 점선 (승자 선과 동일한 단일 수직 레일 xMid에 정렬!) */}
                           {!isHighlightPass && yTopLose !== null && (
                             <path
                               d={`M ${x1} ${yTopLose} H ${xMid} V ${yTopStart}`}
                               fill="none"
                               stroke="#94a3b8"
-                              strokeWidth={1.6}
+                              strokeWidth={1.5}
                               strokeDasharray="4 3"
                             />
                           )}
@@ -868,7 +895,7 @@ export function BracketTreeView({
                               d={`M ${x1} ${yBotLose} H ${xMid} V ${yBotStart}`}
                               fill="none"
                               stroke="#94a3b8"
-                              strokeWidth={1.6}
+                              strokeWidth={1.5}
                               strokeDasharray="4 3"
                             />
                           )}
@@ -902,11 +929,13 @@ export function BracketTreeView({
                     const finalMatch = rounds[finalRoundIdx]?.matches[0];
                     const fStyle = getLineStyle(championId);
                     const fIsHl = fStyle.priority >= 2;
+                    const finalW = getRoundW(finalRoundIdx);
+                    const finalH = getRoundH(finalRoundIdx);
 
                     if (isSplit) {
-                      const cx = centerFinalX + CARD_W / 2;
-                      const yFrom = finalCenterY - CARD_H / 2;
-                      const yTo = champTopY - 44 + 80;
+                      const cx = centerFinalX + finalW / 2;
+                      const yFrom = finalCenterY - finalH / 2;
+                      const yTo = champTopY - 44 + CHAMP_H;
                       return (
                         <g>
                           {fIsHl === isHighlightPass && (
@@ -922,9 +951,9 @@ export function BracketTreeView({
                       );
                     }
 
-                    const fExitY = getWinnerExitY(finalMatch, finalCenterY);
-                    const fLoseY = getLoserExitY(finalMatch, finalCenterY);
-                    const fx1 = getColX(finalRoundIdx) + CARD_W;
+                    const fExitY = getWinnerExitY(finalMatch, finalCenterY, finalRoundIdx);
+                    const fLoseY = getLoserExitY(finalMatch, finalCenterY, finalRoundIdx);
+                    const fx1 = getColX(finalRoundIdx) + finalW;
                     const fxMid = fx1 + CONN_W / 2;
                     return (
                       <g>
@@ -933,7 +962,7 @@ export function BracketTreeView({
                             d={`M ${fx1} ${fLoseY} H ${fxMid} V ${fExitY}`}
                             fill="none"
                             stroke="#94a3b8"
-                            strokeWidth={1.6}
+                            strokeWidth={1.5}
                             strokeDasharray="4 3"
                           />
                         )}
@@ -957,10 +986,11 @@ export function BracketTreeView({
             {/* 외곽 입상 배지 컬럼 (단방향: 좌측 / 좌우 대칭: 좌·우 양쪽 외곽!) */}
             {rounds[0]?.matches.map((m, mIdx) => {
               const cy = getMatchCenterY(0, mIdx);
+              const off0 = getRowOffset(0);
               const onRightEdge = isRightSideMatch(0, mIdx);
               return [
-                { slot: m.slot1, y: 44 + cy - 18 },
-                { slot: m.slot2, y: 44 + cy + 18 },
+                { slot: m.slot1, y: 44 + cy - off0 },
+                { slot: m.slot2, y: 44 + cy + off0 },
               ].map(({ slot, y }, sIdx) => {
                 const entryId = slot.entry?.id;
                 if (!entryId) return null;
@@ -995,11 +1025,11 @@ export function BracketTreeView({
                     style={{
                       position: 'absolute',
                       left: `${onRightEdge ? rightBadgeX : 0}px`,
-                      top: `${y - 11}px`,
-                      width: `${BADGE_COL_W - 8}px`,
-                      height: '22px',
+                      top: `${y - 10}px`,
+                      width: `${BADGE_COL_W - 6}px`,
+                      height: '20px',
                     }}
-                    className={`rounded-md text-[11px] font-black flex items-center justify-center transition hover:scale-105 ${badgeStyle}`}
+                    className={`rounded text-[10px] font-black flex items-center justify-center transition hover:scale-105 ${badgeStyle}`}
                     title={`${slot.entry!.name} (${rankTitle}) — 클릭하여 전체 경로 추적`}
                   >
                     {rank}
@@ -1008,11 +1038,14 @@ export function BracketTreeView({
               });
             })}
 
-            {/* Match Cards Layer */}
-            {rounds.map((r, rIdx) =>
-              r.matches.map((m, mIdx) => {
+            {/* Match Cards Layer (A안 슬림 1라운드 + B안 초슬림 2라운드~결승) */}
+            {rounds.map((r, rIdx) => {
+              const cardW = getRoundW(rIdx);
+              const cardH = getRoundH(rIdx);
+              const isFirstRound = rIdx === 0;
+              return r.matches.map((m, mIdx) => {
                 const cy = getMatchCenterY(rIdx, mIdx);
-                const top = 44 + cy - CARD_H / 2;
+                const top = 44 + cy - cardH / 2;
                 const left = getMatchX(rIdx, mIdx);
                 const isByeMatch = m.slot1.isBye || m.slot2.isBye;
                 const canInput = !isByeMatch && Boolean(m.slot1.entry && m.slot2.entry);
@@ -1031,8 +1064,8 @@ export function BracketTreeView({
                       position: 'absolute',
                       left: `${left}px`,
                       top: `${top}px`,
-                      width: `${CARD_W}px`,
-                      height: `${CARD_H}px`,
+                      width: `${cardW}px`,
+                      height: `${cardH}px`,
                     }}
                     className={`rounded-[3px] border bg-white shadow-xs flex flex-col justify-between overflow-hidden transition ${
                       canInput ? 'cursor-pointer hover:shadow-md' : ''
@@ -1064,7 +1097,12 @@ export function BracketTreeView({
                           key={idx}
                           onMouseEnter={() => entryId && setHoveredEntryId(entryId)}
                           onMouseLeave={() => setHoveredEntryId(null)}
-                          className={`px-2.5 flex-1 flex items-center justify-between gap-1.5 border-l-4 transition ${
+                          title={
+                            row.slot.entry
+                              ? `${row.slot.entry.name} ${row.slot.entry.grade} (${row.slot.entry.club}) · ${row.slot.label}`
+                              : row.slot.label
+                          }
+                          className={`px-1.5 flex-1 flex items-center justify-between gap-1 border-l-[3px] transition ${
                             idx === 0 ? 'border-b border-b-slate-300' : ''
                           } ${
                             isTrackedRow
@@ -1088,7 +1126,7 @@ export function BracketTreeView({
                         >
                           <div className="min-w-0 flex-1">
                             <div
-                              className={`text-xs truncate ${
+                              className={`text-[11px] truncate leading-tight ${
                                 row.slot.isBye
                                   ? 'text-slate-400 italic font-semibold'
                                   : isTrackedRow
@@ -1111,14 +1149,15 @@ export function BracketTreeView({
                               }`}
                             >
                               {row.slot.isBye
-                                ? 'BYE (부전승)'
+                                ? 'BYE'
                                 : row.slot.entry
-                                ? `${isChampWin ? '👑 ' : isOpponentOfTracked ? '⚔️ ' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
+                                ? `${isChampWin ? '👑' : isOpponentOfTracked ? '⚔️' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
                                 : row.slot.label}
                             </div>
-                            {row.slot.entry && eventType === 'singles' && (
+                            {/* B안: 동호회명/명단은 1라운드에만 표시 -> 2라운드부터 초슬림 1줄! */}
+                            {isFirstRound && row.slot.entry && eventType === 'singles' && (
                               <div
-                                className={`text-[10px] font-semibold truncate leading-tight ${
+                                className={`text-[9.5px] font-semibold truncate leading-tight ${
                                   isOpponentOfTracked
                                     ? 'text-purple-600'
                                     : isLost
@@ -1126,15 +1165,16 @@ export function BracketTreeView({
                                     : 'text-slate-500'
                                 }`}
                               >
-                                {row.slot.label} · {row.slot.entry.club}
+                                {row.slot.entry.club}
                               </div>
                             )}
-                            {row.slot.entry &&
+                            {isFirstRound &&
+                              row.slot.entry &&
                               eventType === 'team' &&
                               row.slot.entry.roster &&
                               row.slot.entry.roster.length > 0 && (
                                 <div
-                                  className={`text-[10px] font-semibold truncate leading-tight ${
+                                  className={`text-[9.5px] font-semibold truncate leading-tight ${
                                     isOpponentOfTracked
                                       ? 'text-purple-600'
                                       : isLost
@@ -1160,7 +1200,7 @@ export function BracketTreeView({
                               )}
                           </div>
                           <span
-                            className={`text-xs font-black shrink-0 min-w-[18px] text-right ${
+                            className={`text-[11px] font-black shrink-0 min-w-[14px] text-right ${
                               isTrackedRow
                                 ? 'text-pink-700'
                                 : isOpponentOfTracked
@@ -1185,8 +1225,8 @@ export function BracketTreeView({
                     })}
                   </div>
                 );
-              })
-            )}
+              });
+            })}
 
             {/* Champion Box */}
             <div
@@ -1194,29 +1234,29 @@ export function BracketTreeView({
                 position: 'absolute',
                 left: `${champX}px`,
                 top: `${champTopY}px`,
-                width: '190px',
-                height: '80px',
+                width: `${CHAMP_W}px`,
+                height: `${CHAMP_H}px`,
               }}
-              className={`rounded-[3px] border-2 flex flex-col items-center justify-center p-2.5 text-center shadow-sm ${
+              className={`rounded-[3px] border-2 flex flex-col items-center justify-center p-2 text-center shadow-sm ${
                 champion?.entry
                   ? 'bg-gradient-to-br from-amber-400 to-yellow-300 border-amber-500 text-slate-950'
                   : 'bg-white border-dashed border-slate-300 text-slate-400'
               }`}
             >
               <Trophy
-                className={`w-5 h-5 mb-1 ${champion?.entry ? 'text-amber-800' : 'text-slate-300'}`}
+                className={`w-4 h-4 mb-0.5 ${champion?.entry ? 'text-amber-800' : 'text-slate-300'}`}
               />
               {champion?.entry ? (
                 <>
-                  <div className="text-sm font-black truncate w-full">
+                  <div className="text-xs font-black truncate w-full">
                     {champion.entry.name} {champion.entry.grade}
                   </div>
-                  <div className="text-[11px] font-bold truncate w-full opacity-80">
+                  <div className="text-[10px] font-bold truncate w-full opacity-80">
                     {champion.entry.club}
                   </div>
                 </>
               ) : (
-                <div className="text-xs font-bold">우승자 대기 중</div>
+                <div className="text-[11px] font-bold">우승자 대기 중</div>
               )}
             </div>
           </div>
