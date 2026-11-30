@@ -1,0 +1,1188 @@
+// v2/app/src/views/club/ClubLeagueBoard.tsx
+// 동호회 전용 리그전 보드 (#/club/:clubSlug)
+// - 기존 대덕밸리 index.html 핵심 기능(자체 부수 · 출석 체크 · 부수 균등 조편성 · 상/하위부 분할 본선)을
+//   v2 공용 컴포넌트(GroupLeagueCard, BracketTreeView, ScoreInputModal, TournamentDashboardModal, PrintCenterModal) 90% 재사용으로 구현!
+// - 일반 회원: 로그인 없이 즉시 관전 / 임원진(회장·부회장·경기이사): PIN 인증 후 편집·조편성·점수 입력
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  Users,
+  ClipboardList,
+  Trophy,
+  Lock,
+  Unlock,
+  Shuffle,
+  Dices,
+  Plus,
+  Printer,
+  BarChart3,
+  Zap,
+  RotateCcw,
+  ArrowLeft,
+  List,
+  LayoutGrid,
+  Check,
+  X,
+  UserCheck,
+} from 'lucide-react';
+import {
+  buildBalancedClubGroups,
+  buildClubUpperLowerBrackets,
+  CLUB_GRADE_OPTIONS,
+  clubLeagueToDataset,
+  DEFAULT_DAEDEOK_MEMBERS,
+  gradeLabelToNum,
+  type ClubMember,
+  type ClubOfficerRole,
+} from '../../core/engine/clubLeagueEngine';
+import {
+  computeGroupStandings,
+  getGroupMatchPairs,
+  type GroupMatchScore,
+  type RawGroup,
+} from '../../core/tournamentEngine';
+import {
+  checkLiveBoardsDb,
+  clearBoardScoresInDb,
+  deleteSingleMatchScoreFromDb,
+  loadBoardBySlug,
+  saveBoardToDb,
+  upsertBulkScoresToDb,
+  upsertMatchScoreToDb,
+} from '../../core/boardRepository';
+import {
+  connectLiveRoom,
+  loadLocalScores,
+  saveLocalScores,
+  type LiveRoomHandle,
+  type LiveSyncStatus,
+} from '../../core/liveSync';
+import { GroupLeagueCard, GroupLeagueCompactRow } from '../../components/tournament/GroupLeagueCard';
+import { BracketTreeView } from '../tournament/BracketTreeView';
+import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
+import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
+import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
+
+const CLUB_PIN = '1111';
+const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
+
+const KNOWN_CLUB_NAMES: Record<string, string> = {
+  'daedeok-valley': '대덕밸리 탁구동호회',
+  'tanbang-ttc': '탄방TTC 동호회',
+  tikitaka: '티키타카 탁구클럽',
+};
+
+function membersStorageKey(clubSlug: string) {
+  return `pingpong_v2_club_members_${clubSlug}`;
+}
+
+export function ClubLeagueBoard() {
+  const { clubSlug: rawSlug } = useParams();
+  const clubSlug = (rawSlug || 'daedeok-valley').trim();
+  const clubName = KNOWN_CLUB_NAMES[clubSlug] || `${clubSlug} 동호회`;
+
+  const [matchDate, setMatchDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [leagueTitle, setLeagueTitle] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getMonth() + 1}월 정기 리그전`;
+  });
+
+  // 동호회 회원 명단 (자체 부수 독립 관리)
+  const [members, setMembers] = useState<ClubMember[]>(() => {
+    try {
+      const saved = localStorage.getItem(membersStorageKey(clubSlug));
+      if (saved) {
+        const parsed = JSON.parse(saved) as ClubMember[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_DAEDEOK_MEMBERS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(membersStorageKey(clubSlug), JSON.stringify(members));
+    } catch {
+      // ignore
+    }
+  }, [clubSlug, members]);
+
+  // 임원(회장·부회장·경기이사) 인증 상태
+  const [officerRole, setOfficerRole] = useState<ClubOfficerRole | null>(() => {
+    try {
+      const saved = localStorage.getItem(CLUB_OFFICER_KEY) as ClubOfficerRole | null;
+      return saved === '회장' || saved === '부회장' || saved === '경기이사' ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const isOfficer = officerRole !== null;
+
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinRolePick, setPinRolePick] = useState<ClubOfficerRole>('경기이사');
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  // 출석 체크 & 조편성 상태
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(members.filter((m) => m.active).slice(0, 16).map((m) => m.id))
+  );
+  const [groupCount, setGroupCount] = useState<number>(4);
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberGrade, setNewMemberGrade] = useState('5부');
+  const [showInactive, setShowInactive] = useState(false);
+
+  // 현재 진행 중인 조편성 & 스코어
+  const [groups, setGroups] = useState<RawGroup[]>(() =>
+    buildBalancedClubGroups(
+      members.filter((m) => m.active).slice(0, 16),
+      4,
+      clubName,
+      'balanced'
+    )
+  );
+  const [groupScores, setGroupScores] = useState<Record<string, GroupMatchScore>>({});
+  const [upperBracketScores, setUpperBracketScores] = useState<Record<string, GroupMatchScore>>({});
+  const [lowerBracketScores, setLowerBracketScores] = useState<Record<string, GroupMatchScore>>({});
+
+  // UI 탭 & 모달 상태
+  const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket'>('group');
+  const [bracketDivision, setBracketDivision] = useState<'upper' | 'lower'>('upper');
+  const [groupViewMode, setGroupViewMode] = useState<'compact' | 'cards'>('compact');
+  const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
+  const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
+  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [dbConnected, setDbConnected] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<LiveSyncStatus>({
+    connected: false,
+    hostCount: 0,
+    lastSyncedAt: null,
+  });
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const boardSlug = `club-${clubSlug}-${matchDate.replace(/-/g, '')}`;
+  const liveRoomRef = useRef<LiveRoomHandle | null>(null);
+  const boardEnsuredRef = useRef<Set<string>>(new Set());
+  const pendingModalRef = useRef<ScoreModalTarget | null>(null);
+
+  const flash = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2600);
+  };
+
+  // 공용 dataset 포맷 (대시보드·인쇄·DB 저장 100% 재사용!)
+  const dataset = useMemo(
+    () => clubLeagueToDataset(clubName, leagueTitle, matchDate, groups),
+    [clubName, leagueTitle, matchDate, groups]
+  );
+
+  // 상위부 / 하위부 본선 토너먼트 자동 생성!
+  const splitBrackets = useMemo(
+    () =>
+      buildClubUpperLowerBrackets(
+        groups,
+        groupScores,
+        upperBracketScores,
+        lowerBracketScores
+      ),
+    [groups, groupScores, upperBracketScores, lowerBracketScores]
+  );
+
+  // 모든 본선 스코어 통합 맵 (U-R1-1, L-R1-1 키가 이미 분리되어 충돌 0%)
+  const mergedBracketScores = useMemo(
+    () => ({ ...upperBracketScores, ...lowerBracketScores }),
+    [upperBracketScores, lowerBracketScores]
+  );
+
+  const latestRef = useRef({
+    groupScoresByDiv: { 'club-main': groupScores },
+    bracketScoresByDiv: { 'club-main': mergedBracketScores },
+    updatedAt: 0,
+  });
+  latestRef.current.groupScoresByDiv = { 'club-main': groupScores };
+  latestRef.current.bracketScoresByDiv = { 'club-main': mergedBracketScores };
+
+  // Supabase DB 연결 & 해당 날짜 동호회 리그 자동 로드
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const health = await checkLiveBoardsDb();
+      if (cancelled) return;
+      setDbConnected(health.connected);
+      if (!health.connected) return;
+
+      const loaded = await loadBoardBySlug(boardSlug);
+      if (cancelled) return;
+      if (loaded.ok && loaded.data) {
+        boardEnsuredRef.current.add(boardSlug);
+        const div0 = loaded.data.dataset.divisions[0];
+        if (div0?.groups?.length) {
+          setGroups(div0.groups);
+        }
+        const gMap = loaded.data.groupScoresByDiv['club-main'] || {};
+        const bMap = loaded.data.bracketScoresByDiv['club-main'] || {};
+        const uMap: Record<string, GroupMatchScore> = {};
+        const lMap: Record<string, GroupMatchScore> = {};
+        for (const [k, v] of Object.entries(bMap)) {
+          if (k.startsWith('L-')) lMap[k] = v;
+          else uMap[k] = v;
+        }
+        setGroupScores(gMap);
+        setUpperBracketScores(uMap);
+        setLowerBracketScores(lMap);
+        saveLocalScores(boardSlug, { 'club-main': gMap }, { 'club-main': bMap });
+        flash(`☁️ ${matchDate} 저장된 동호회 리그를 DB에서 불러왔습니다.`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [boardSlug, matchDate]);
+
+  // Supabase Realtime 실시간 동기화
+  useEffect(() => {
+    const saved = loadLocalScores(boardSlug);
+    if (saved) {
+      const gMap = saved.groupScoresByDiv['club-main'] || {};
+      const bMap = saved.bracketScoresByDiv['club-main'] || {};
+      const uMap: Record<string, GroupMatchScore> = {};
+      const lMap: Record<string, GroupMatchScore> = {};
+      for (const [k, v] of Object.entries(bMap)) {
+        if (k.startsWith('L-')) lMap[k] = v;
+        else uMap[k] = v;
+      }
+      setGroupScores(gMap);
+      setUpperBracketScores(uMap);
+      setLowerBracketScores(lMap);
+    }
+
+    const handle = connectLiveRoom(
+      boardSlug,
+      isOfficer,
+      () => ({
+        groupScoresByDiv: latestRef.current.groupScoresByDiv,
+        bracketScoresByDiv: latestRef.current.bracketScoresByDiv,
+        updatedAt: latestRef.current.updatedAt,
+        senderId: '',
+      }),
+      (remote) => {
+        const gMap = remote.groupScoresByDiv['club-main'] || {};
+        const bMap = remote.bracketScoresByDiv['club-main'] || {};
+        const uMap: Record<string, GroupMatchScore> = {};
+        const lMap: Record<string, GroupMatchScore> = {};
+        for (const [k, v] of Object.entries(bMap)) {
+          if (k.startsWith('L-')) lMap[k] = v;
+          else uMap[k] = v;
+        }
+        setGroupScores(gMap);
+        setUpperBracketScores(uMap);
+        setLowerBracketScores(lMap);
+        flash('🔄 임원진 입력 점수가 실시간 반영되었습니다');
+      },
+      (delta) => {
+        if (delta.kind === 'group') {
+          setGroupScores((prev) => ({ ...prev, [delta.matchKey]: delta.score }));
+        } else if (delta.matchKey.startsWith('L-')) {
+          setLowerBracketScores((prev) => ({ ...prev, [delta.matchKey]: delta.score }));
+        } else {
+          setUpperBracketScores((prev) => ({ ...prev, [delta.matchKey]: delta.score }));
+        }
+        flash(`🔄 실시간 점수 반영 (${delta.score.s1} : ${delta.score.s2})`);
+      },
+      (status) => setLiveStatus(status)
+    );
+    liveRoomRef.current = handle;
+    return () => {
+      handle.disconnect();
+      liveRoomRef.current = null;
+    };
+  }, [boardSlug, isOfficer]);
+
+  const ensureBoardInDb = async (ds = dataset): Promise<boolean> => {
+    if (!dbConnected) return false;
+    if (boardEnsuredRef.current.has(boardSlug)) return true;
+    const saved = await saveBoardToDb({
+      slug: boardSlug,
+      dataset: ds,
+      matchDate,
+      location: clubName,
+      tournamentType: 'club_league',
+    });
+    if (saved.ok) {
+      boardEnsuredRef.current.add(boardSlug);
+      return true;
+    }
+    return false;
+  };
+
+  // 임원 PIN 인증
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim() === CLUB_PIN) {
+      setOfficerRole(pinRolePick);
+      try {
+        localStorage.setItem(CLUB_OFFICER_KEY, pinRolePick);
+      } catch {
+        // ignore
+      }
+      setPinModalOpen(false);
+      setPinInput('');
+      setPinError('');
+      flash(`🔓 ${pinRolePick} 모드로 전환되었습니다.`);
+      if (pendingModalRef.current) {
+        setScoreModal(pendingModalRef.current);
+        pendingModalRef.current = null;
+      }
+    } else {
+      setPinError('임원 PIN 번호가 일치하지 않습니다. (테스트 PIN: 1111)');
+    }
+  };
+
+  const logoutOfficer = () => {
+    setOfficerRole(null);
+    try {
+      localStorage.removeItem(CLUB_OFFICER_KEY);
+    } catch {
+      // ignore
+    }
+    flash('🔒 관전 전용 모드로 전환되었습니다.');
+  };
+
+  // 회원 관리
+  const handleAddMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newMemberName.trim();
+    if (!clean) return;
+    if (members.some((m) => m.name === clean)) {
+      flash('이미 등록된 회원 이름입니다.');
+      return;
+    }
+    const added: ClubMember = {
+      id: `cm-${Date.now()}`,
+      name: clean,
+      grade: newMemberGrade,
+      gradeNum: gradeLabelToNum(newMemberGrade),
+      active: true,
+    };
+    setMembers((prev) => [added, ...prev]);
+    setSelectedIds((prev) => new Set([...prev, added.id]));
+    setNewMemberName('');
+    flash(`✅ ${clean} (${newMemberGrade}) 회원이 추가되었습니다.`);
+  };
+
+  const updateMemberGrade = (id: string, nextGrade: string) => {
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.id === id ? { ...m, grade: nextGrade, gradeNum: gradeLabelToNum(nextGrade) } : m
+      )
+    );
+  };
+
+  const toggleMemberActive = (id: string) => {
+    setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, active: !m.active } : m)));
+  };
+
+  const toggleAttendee = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  // 자동 조편성 실행 (부수 균등 or 완전 랜덤)
+  const runClubAutoDraw = async (mode: 'balanced' | 'random') => {
+    if (!isOfficer) {
+      setPinModalOpen(true);
+      return;
+    }
+    const attendees = members.filter((m) => selectedIds.has(m.id));
+    if (attendees.length < 4) {
+      alert('최소 4명 이상 출석 체크해 주세요!');
+      return;
+    }
+    const nextGroups = buildBalancedClubGroups(attendees, groupCount, clubName, mode);
+    setGroups(nextGroups);
+    setGroupScores({});
+    setUpperBracketScores({});
+    setLowerBracketScores({});
+    setExpandedGroups({});
+    setMainTab('group');
+
+    const nextDs = clubLeagueToDataset(clubName, leagueTitle, matchDate, nextGroups);
+    boardEnsuredRef.current.delete(boardSlug);
+    if (dbConnected) {
+      await clearBoardScoresInDb(boardSlug);
+      await saveBoardToDb({
+        slug: boardSlug,
+        dataset: nextDs,
+        matchDate,
+        location: clubName,
+        tournamentType: 'club_league',
+      });
+      boardEnsuredRef.current.add(boardSlug);
+    }
+    saveLocalScores(boardSlug, { 'club-main': {} }, { 'club-main': {} });
+    flash(
+      `✅ ${attendees.length}명 → ${nextGroups.length}개 조 (${
+        mode === 'balanced' ? '부수 균등' : '완전 랜덤'
+      }) 조편성 & DB 저장 완료!`
+    );
+  };
+
+  // 스코어 입력/삭제
+  const requestScore = (target: ScoreModalTarget) => {
+    if (!isOfficer) {
+      pendingModalRef.current = target;
+      setPinInput('');
+      setPinError('');
+      setPinModalOpen(true);
+      return;
+    }
+    setScoreModal(target);
+  };
+
+  const applyScore = (s1: number, s2: number) => {
+    if (!scoreModal || !isOfficer) return;
+    if (scoreModal.kind === 'group') {
+      const nextG = { ...groupScores, [scoreModal.key]: { s1, s2 } };
+      setGroupScores(nextG);
+      liveRoomRef.current?.broadcastScoreDelta(
+        'club-main',
+        'group',
+        scoreModal.key,
+        { s1, s2 },
+        { 'club-main': nextG },
+        { 'club-main': mergedBracketScores }
+      );
+      if (dbConnected) {
+        void ensureBoardInDb().then((ok) => {
+          if (ok) void upsertMatchScoreToDb(boardSlug, 'club-main', 'group', scoreModal.key, { s1, s2 });
+        });
+      }
+    } else if (scoreModal.key.startsWith('L-')) {
+      const nextL = { ...lowerBracketScores, [scoreModal.key]: { s1, s2 } };
+      setLowerBracketScores(nextL);
+      const nextB = { ...upperBracketScores, ...nextL };
+      liveRoomRef.current?.broadcastScoreDelta(
+        'club-main',
+        'bracket',
+        scoreModal.key,
+        { s1, s2 },
+        { 'club-main': groupScores },
+        { 'club-main': nextB }
+      );
+      if (dbConnected) {
+        void ensureBoardInDb().then((ok) => {
+          if (ok) void upsertMatchScoreToDb(boardSlug, 'club-main', 'bracket', scoreModal.key, { s1, s2 });
+        });
+      }
+    } else {
+      const nextU = { ...upperBracketScores, [scoreModal.key]: { s1, s2 } };
+      setUpperBracketScores(nextU);
+      const nextB = { ...nextU, ...lowerBracketScores };
+      liveRoomRef.current?.broadcastScoreDelta(
+        'club-main',
+        'bracket',
+        scoreModal.key,
+        { s1, s2 },
+        { 'club-main': groupScores },
+        { 'club-main': nextB }
+      );
+      if (dbConnected) {
+        void ensureBoardInDb().then((ok) => {
+          if (ok) void upsertMatchScoreToDb(boardSlug, 'club-main', 'bracket', scoreModal.key, { s1, s2 });
+        });
+      }
+    }
+    setScoreModal(null);
+  };
+
+  const deleteCurrentScore = () => {
+    if (!scoreModal || !isOfficer) return;
+    if (scoreModal.kind === 'group') {
+      const nextG = { ...groupScores };
+      delete nextG[scoreModal.key];
+      setGroupScores(nextG);
+      liveRoomRef.current?.broadcastFullScores({ 'club-main': nextG }, { 'club-main': mergedBracketScores });
+    } else if (scoreModal.key.startsWith('L-')) {
+      const nextL = { ...lowerBracketScores };
+      delete nextL[scoreModal.key];
+      setLowerBracketScores(nextL);
+      liveRoomRef.current?.broadcastFullScores(
+        { 'club-main': groupScores },
+        { 'club-main': { ...upperBracketScores, ...nextL } }
+      );
+    } else {
+      const nextU = { ...upperBracketScores };
+      delete nextU[scoreModal.key];
+      setUpperBracketScores(nextU);
+      liveRoomRef.current?.broadcastFullScores(
+        { 'club-main': groupScores },
+        { 'club-main': { ...nextU, ...lowerBracketScores } }
+      );
+    }
+    if (dbConnected) {
+      void deleteSingleMatchScoreFromDb(boardSlug, 'club-main', scoreModal.kind, scoreModal.key);
+    }
+    setScoreModal(null);
+    flash('🗑️ 해당 경기 점수가 초기화되었습니다.');
+  };
+
+  // 테스트용: 예선 전체 자동 채우기
+  const simulateClubGroups = () => {
+    if (!isOfficer) return;
+    const presets: GroupMatchScore[] = [
+      { s1: 3, s2: 0 },
+      { s1: 3, s2: 1 },
+      { s1: 3, s2: 2 },
+      { s1: 0, s2: 3 },
+      { s1: 1, s2: 3 },
+      { s1: 2, s2: 3 },
+    ];
+    const nextG: Record<string, GroupMatchScore> = {};
+    groups.forEach((g) => {
+      getGroupMatchPairs(g).forEach((p) => {
+        nextG[p.matchKey] = presets[Math.floor(Math.random() * presets.length)];
+      });
+    });
+    setGroupScores(nextG);
+    setUpperBracketScores({});
+    setLowerBracketScores({});
+    liveRoomRef.current?.broadcastFullScores({ 'club-main': nextG }, { 'club-main': {} });
+    if (dbConnected) {
+      void ensureBoardInDb().then((ok) => {
+        if (ok) void upsertBulkScoresToDb(boardSlug, { 'club-main': nextG }, { 'club-main': {} });
+      });
+    }
+    flash('⚡ 예선 전체 경기 점수가 자동 입력되었습니다! 상위부/하위부 본선을 확인해 보세요.');
+  };
+
+  const resetAllScores = () => {
+    if (!isOfficer) return;
+    setGroupScores({});
+    setUpperBracketScores({});
+    setLowerBracketScores({});
+    liveRoomRef.current?.broadcastFullScores({ 'club-main': {} }, { 'club-main': {} });
+    if (dbConnected) void clearBoardScoresInDb(boardSlug);
+    flash('🔄 오늘 리그전 점수가 초기화되었습니다.');
+  };
+
+  const completedGroupsCount = useMemo(
+    () =>
+      groups.filter((g) => computeGroupStandings(g, groupScores, Math.round(g.entries.length / 2)).isComplete)
+        .length,
+    [groups, groupScores]
+  );
+
+  const visibleMembers = useMemo(
+    () => members.filter((m) => showInactive || m.active),
+    [members, showInactive]
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-100 pb-16">
+      {/* Header */}
+      <header className="md:sticky md:top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Link
+              to="/"
+              className="h-9 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black inline-flex items-center gap-1"
+              title="오픈대회 보드로 돌아가기"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> 오픈대회
+            </Link>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-base md:text-lg font-black text-slate-900">
+                  🏠 {clubName}
+                </h1>
+                <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  {leagueTitle} · {matchDate}
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                    dbConnected
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-slate-100 text-slate-500 border-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      liveStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    }`}
+                  />
+                  {dbConnected ? 'DB 연동' : '로컬'}
+                </span>
+              </div>
+              <div className="text-[11px] font-semibold text-slate-500">
+                동호회 전용 자체 부수 · 출석 체크 · 부수 균등 조편성 · 상위부/하위부 분할 본선
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isOfficer ? (
+              <button
+                onClick={logoutOfficer}
+                className="h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1 shadow-sm"
+              >
+                <Unlock className="w-3.5 h-3.5" /> {officerRole} 모드
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  setPinInput('');
+                  setPinError('');
+                  setPinModalOpen(true);
+                }}
+                className="h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-extrabold inline-flex items-center gap-1"
+              >
+                <Lock className="w-3.5 h-3.5" /> 관전 전용 (임원 인증)
+              </button>
+            )}
+            <button
+              onClick={() => setDashboardOpen(true)}
+              className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-1"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-amber-400" /> 통계·대시보드
+            </button>
+            <button
+              onClick={() => setPrintOpen(true)}
+              className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1"
+            >
+              <Printer className="w-3.5 h-3.5" /> 인쇄
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 pt-4 space-y-4">
+        {/* 3대 탭: [출석·조편성] [예선 조별리그] [상/하위부 본선] */}
+        <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
+          <button
+            onClick={() => setMainTab('setup')}
+            className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mainTab === 'setup' ? 'bg-white text-indigo-700 shadow' : 'text-slate-600'
+            }`}
+          >
+            <Users className="w-4 h-4" /> 회원 · 출석 · 조편성 ({selectedIds.size}명)
+          </button>
+          <button
+            onClick={() => setMainTab('group')}
+            className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mainTab === 'group' ? 'bg-white text-blue-700 shadow' : 'text-slate-600'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" /> 예선 리그 ({completedGroupsCount}/{groups.length}조)
+          </button>
+          <button
+            onClick={() => setMainTab('bracket')}
+            className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mainTab === 'bracket' ? 'bg-white text-amber-700 shadow' : 'text-slate-600'
+            }`}
+          >
+            <Trophy className="w-4 h-4" /> 상·하위부 본선
+          </button>
+        </div>
+
+        {/* ================================================================= */}
+        {/* TAB 1: 동호회 회원(자체 부수) · 출석 체크 · 부수 균등 자동 조편성 */}
+        {/* ================================================================= */}
+        {mainTab === 'setup' && (
+          <div className="space-y-4">
+            {/* 리그 정보 & 조편성 컨트롤 */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-black text-slate-500 mb-1">리그명</label>
+                  <input
+                    value={leagueTitle}
+                    onChange={(e) => setLeagueTitle(e.target.value)}
+                    disabled={!isOfficer}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm font-black disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black text-slate-500 mb-1">경기 일자</label>
+                  <input
+                    type="date"
+                    value={matchDate}
+                    onChange={(e) => setMatchDate(e.target.value)}
+                    disabled={!isOfficer}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm font-black disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black text-slate-500 mb-1">
+                    예선 조 개수 (출석 {selectedIds.size}명 → 조당 약{' '}
+                    {groupCount ? (selectedIds.size / groupCount).toFixed(1) : 0}명)
+                  </label>
+                  <div className="flex gap-1">
+                    {[2, 3, 4, 5, 6, 8].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setGroupCount(n)}
+                        className={`flex-1 h-10 rounded-xl text-xs font-black border transition ${
+                          groupCount === n
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {n}조
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedIds(new Set(members.filter((m) => m.active).map((m) => m.id)))
+                    }
+                    className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+                  >
+                    활동회원 전체 선택
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-500"
+                  >
+                    선택 해제
+                  </button>
+                  <label className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 ml-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showInactive}
+                      onChange={(e) => setShowInactive(e.target.checked)}
+                      className="accent-indigo-600"
+                    />
+                    휴면회원 표시
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => runClubAutoDraw('balanced')}
+                    className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5 shadow"
+                  >
+                    <Shuffle className="w-4 h-4" /> ⚖️ 부수 균등 자동 조편성 ({selectedIds.size}명)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runClubAutoDraw('random')}
+                    className="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-black inline-flex items-center gap-1.5"
+                  >
+                    <Dices className="w-4 h-4" /> 완전 랜덤
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 새 회원 추가 (임원 전용) */}
+            {isOfficer && (
+              <form
+                onSubmit={handleAddMember}
+                className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex flex-wrap items-center gap-2"
+              >
+                <span className="text-xs font-black text-slate-700 inline-flex items-center gap-1">
+                  <Plus className="w-4 h-4 text-indigo-600" /> 동호회 신규 회원 추가:
+                </span>
+                <input
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  placeholder="회원 이름"
+                  className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-bold w-36 outline-none focus:border-indigo-600"
+                />
+                <select
+                  value={newMemberGrade}
+                  onChange={(e) => setNewMemberGrade(e.target.value)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                >
+                  {CLUB_GRADE_OPTIONS.map((g) => (
+                    <option key={g.label} value={g.label}>
+                      자체 {g.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+                >
+                  추가
+                </button>
+              </form>
+            )}
+
+            {/* 출석 체크 & 자체 부수 그리드 */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <div className="text-xs font-black text-slate-700 mb-2.5 flex items-center justify-between">
+                <span>
+                  <UserCheck className="w-4 h-4 inline text-indigo-600 mr-1" />
+                  오늘 출석 회원 체크 (클릭하여 선택 · 자체 부수 독립 관리)
+                </span>
+                <span className="text-indigo-600">{selectedIds.size}명 선택됨</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+                {visibleMembers.map((m) => {
+                  const checked = selectedIds.has(m.id);
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => toggleAttendee(m.id)}
+                      className={`p-2 rounded-xl border cursor-pointer transition flex items-center justify-between gap-1.5 ${
+                        checked
+                          ? 'bg-indigo-50 border-indigo-400 ring-1 ring-indigo-200'
+                          : m.active
+                          ? 'bg-white border-slate-200 hover:border-slate-300'
+                          : 'bg-slate-50 border-dashed border-slate-200 opacity-60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                            checked
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
+                              : 'bg-white border-slate-300'
+                          }`}
+                        >
+                          {checked && <Check className="w-3 h-3" />}
+                        </span>
+                        <span className="text-xs font-black text-slate-900 truncate">{m.name}</span>
+                      </div>
+
+                      {isOfficer ? (
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <select
+                            value={m.grade}
+                            onChange={(e) => updateMemberGrade(m.id, e.target.value)}
+                            className="h-6 px-1 rounded border border-slate-200 bg-white text-[10px] font-black text-blue-700"
+                          >
+                            {CLUB_GRADE_OPTIONS.map((g) => (
+                              <option key={g.label} value={g.label}>
+                                {g.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => toggleMemberActive(m.id)}
+                            className="text-[9px] font-bold text-slate-400 hover:text-slate-700"
+                            title={m.active ? '휴면으로 변경' : '활동회원으로 복구'}
+                          >
+                            {m.active ? '활동' : '휴면'}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
+                          {m.grade}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 2: 예선 조별리그 (기존 v2 GroupLeagueCard 100% 재사용!) */}
+        {/* ================================================================= */}
+        {mainTab === 'group' && (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="text-xs font-bold text-slate-600">
+                총 <strong className="text-slate-900">{groups.length}개 조</strong> · 각 조 상위 절반 →{' '}
+                <strong className="text-amber-700">상위부 본선</strong> / 하위 절반 →{' '}
+                <strong className="text-blue-700">하위부 본선</strong> 자동 진출!
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isOfficer && (
+                  <>
+                    <button
+                      onClick={simulateClubGroups}
+                      className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1"
+                    >
+                      <Zap className="w-3.5 h-3.5" /> 예선 자동 채우기
+                    </button>
+                    <button
+                      onClick={resetAllScores}
+                      className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> 초기화
+                    </button>
+                  </>
+                )}
+                <div className="inline-flex bg-white border border-slate-200 rounded-xl p-0.5 gap-0.5 shadow-sm">
+                  <button
+                    onClick={() => setGroupViewMode('compact')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
+                      groupViewMode === 'compact'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" /> 한줄 요약
+                  </button>
+                  <button
+                    onClick={() => setGroupViewMode('cards')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
+                      groupViewMode === 'cards'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" /> 카드 펼침
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {groupViewMode === 'compact' ? (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-200 overflow-hidden">
+                {groups.map((group) => (
+                  <GroupLeagueCompactRow
+                    key={group.groupNo}
+                    group={group}
+                    eventType="singles"
+                    scores={groupScores}
+                    qualifyTopN={Math.round(group.entries.length / 2)}
+                    isExpanded={Boolean(expandedGroups[group.groupNo])}
+                    onToggleExpand={() =>
+                      setExpandedGroups((prev) => ({
+                        ...prev,
+                        [group.groupNo]: !prev[group.groupNo],
+                      }))
+                    }
+                    onOpenScoreModal={requestScore}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {groups.map((group) => (
+                  <GroupLeagueCard
+                    key={group.groupNo}
+                    group={group}
+                    eventType="singles"
+                    scores={groupScores}
+                    qualifyTopN={Math.round(group.entries.length / 2)}
+                    onOpenScoreModal={requestScore}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 3: 상위부 / 하위부 분할 본선 (v2 BracketTreeView 100% 재사용!) */}
+        {/* ================================================================= */}
+        {mainTab === 'bracket' && (
+          <div className="space-y-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+              <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                <button
+                  onClick={() => setBracketDivision('upper')}
+                  className={`px-4 py-2 rounded-lg text-xs md:text-sm font-black transition ${
+                    bracketDivision === 'upper'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  🏆 상위부 본선 ({splitBrackets.upperCount}명 · {splitBrackets.upper.bracketSize}강)
+                </button>
+                <button
+                  onClick={() => setBracketDivision('lower')}
+                  className={`px-4 py-2 rounded-lg text-xs md:text-sm font-black transition ${
+                    bracketDivision === 'lower'
+                      ? 'bg-blue-600 text-white shadow'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  🥈 하위부 본선 ({splitBrackets.lowerCount}명 · {splitBrackets.lower.bracketSize}강)
+                </button>
+              </div>
+              <span className="text-xs font-bold text-slate-500 px-1">
+                ※ 같은 조 1회전 재대결 자동 회피 · 결승 클릭 시 공동우승 처리 가능
+              </span>
+            </div>
+
+            {bracketDivision === 'upper' ? (
+              <BracketTreeView
+                rounds={splitBrackets.upper.rounds}
+                champion={splitBrackets.upper.champion}
+                eventType="singles"
+                onSelectMatch={(m) =>
+                  requestScore({
+                    kind: 'bracket',
+                    key: m.matchId,
+                    title: `상위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                    p1Label: m.slot1.entry!.name,
+                    p2Label: m.slot2.entry!.name,
+                    isFinal: m.roundName === '결승',
+                  })
+                }
+              />
+            ) : (
+              <BracketTreeView
+                rounds={splitBrackets.lower.rounds}
+                champion={splitBrackets.lower.champion}
+                eventType="singles"
+                onSelectMatch={(m) =>
+                  requestScore({
+                    kind: 'bracket',
+                    key: m.matchId,
+                    title: `하위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                    p1Label: m.slot1.entry!.name,
+                    p2Label: m.slot2.entry!.name,
+                    isFinal: m.roundName === '결승',
+                  })
+                }
+              />
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* 공용 점수 입력 모달 (1경기 삭제 & 결승 공동우승 지원) */}
+      <ScoreInputModal
+        modal={scoreModal}
+        hasExistingScore={Boolean(
+          scoreModal &&
+            (scoreModal.kind === 'group'
+              ? groupScores[scoreModal.key]
+              : scoreModal.key.startsWith('L-')
+              ? lowerBracketScores[scoreModal.key]
+              : upperBracketScores[scoreModal.key])
+        )}
+        onClose={() => setScoreModal(null)}
+        onApply={applyScore}
+        onDeleteScore={deleteCurrentScore}
+      />
+
+      {/* 공용 4탭 통계 대시보드 (입상·개인전적·상대전적·엑셀·DB 마감정산) */}
+      <TournamentDashboardModal
+        open={dashboardOpen}
+        onClose={() => setDashboardOpen(false)}
+        dataset={dataset}
+        groupScoresByDiv={{ 'club-main': groupScores }}
+        bracketScoresByDiv={{ 'club-main': mergedBracketScores }}
+        boardSlug={boardSlug}
+        isHost={isOfficer}
+        dbConnected={dbConnected}
+      />
+
+      {/* 공용 오프라인 하드카피 인쇄 센터 */}
+      <PrintCenterModal
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        dataset={dataset}
+        currentDiv={dataset.divisions[0]}
+        groupScoresByDiv={{ 'club-main': groupScores }}
+        bracketScoresByDiv={{ 'club-main': mergedBracketScores }}
+        onRestoreBackup={(gScores, bScores) => {
+          setGroupScores(gScores['club-main'] || {});
+          const bMap = bScores['club-main'] || {};
+          const uMap: Record<string, GroupMatchScore> = {};
+          const lMap: Record<string, GroupMatchScore> = {};
+          for (const [k, v] of Object.entries(bMap)) {
+            if (k.startsWith('L-')) lMap[k] = v;
+            else uMap[k] = v;
+          }
+          setUpperBracketScores(uMap);
+          setLowerBracketScores(lMap);
+        }}
+      />
+
+      {/* 동호회 임원(회장·부회장·경기이사) PIN 인증 모달 */}
+      {pinModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => setPinModalOpen(false)}
+        >
+          <form
+            onSubmit={handlePinSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Lock className="w-4 h-4 text-amber-500" /> 동호회 임원진 인증
+              </span>
+              <button
+                type="button"
+                onClick={() => setPinModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs font-semibold text-slate-500">
+              {clubName} <b>회장 · 부회장 · 경기이사</b>만 회원/조편성/점수를 수정할 수 있습니다. (테스트 PIN: <b>1111</b>)
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['회장', '부회장', '경기이사'] as const).map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => setPinRolePick(role)}
+                  className={`py-2 rounded-xl text-xs font-black border transition ${
+                    pinRolePick === role
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {role}
+                </button>
+              ))}
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              value={pinInput}
+              onChange={(e) => {
+                setPinInput(e.target.value);
+                setPinError('');
+              }}
+              placeholder="임원 PIN 4자리 (1111)"
+              className="w-full h-11 px-3 rounded-xl border-2 border-slate-300 focus:border-indigo-600 text-center text-lg font-black tracking-widest outline-none"
+            />
+            {pinError && <div className="text-xs font-bold text-rose-600">{pinError}</div>}
+            <button
+              type="submit"
+              className="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black transition"
+            >
+              {pinRolePick} 모드로 시작하기
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 하단 플로팅 알림 */}
+      {toastMsg && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900/95 text-white text-xs sm:text-sm font-black shadow-2xl border border-slate-700 whitespace-nowrap max-w-[92vw] truncate">
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
