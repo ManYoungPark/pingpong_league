@@ -13,6 +13,7 @@ import {
   Users,
   Settings2,
   Shuffle,
+  Printer,
 } from 'lucide-react';
 import {
   autoAssignGroups,
@@ -26,6 +27,11 @@ import {
   type CustomTournamentDraft,
   type RegisteredApplicant,
 } from '../../core/engine/autoDraw';
+import {
+  printClubCheckinList,
+  printGroupScoresheets,
+  printMainBracketWallSheet,
+} from '../../core/printHardcopy';
 
 export function TournamentBuilder() {
   const navigate = useNavigate();
@@ -701,6 +707,44 @@ export function TournamentBuilder() {
                       ))}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* 조편성 완료 즉시 오프라인 하드카피 인쇄 바 */}
+              {previewResult.groups.length > 0 && (
+                <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-black text-indigo-900 flex items-center gap-1.5">
+                    <Printer className="w-4 h-4 text-indigo-600" />
+                    조편성된 명단으로 종이 기록지·벽보를 바로 출력할 수 있습니다:
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      onClick={() => {
+                        const ds = convertDraftToDataset(draft);
+                        const target = ds.divisions.find((d) => d.id === previewDiv.id);
+                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
+                    >
+                      📄 이 종목 예선 기록지 (A4)
+                    </button>
+                    <button
+                      onClick={() => {
+                        const ds = convertDraftToDataset(draft);
+                        const target = ds.divisions.find((d) => d.id === previewDiv.id);
+                        if (target) printMainBracketWallSheet(ds.tournamentTitle, target, {}, {}, false);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
+                    >
+                      🏆 이 종목 빈 본선 벽보
+                    </button>
+                    <button
+                      onClick={() => printClubCheckinList(convertDraftToDataset(draft))}
+                      className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
+                    >
+                      📋 전체 동호회 체크인부
+                    </button>
+                  </div>
                 </div>
               )}
 
