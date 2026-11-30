@@ -82,7 +82,7 @@ export interface BracketRound {
   matches: BracketMatch[];
 }
 
-export type PlacementRank = '우승' | '준우승' | '4강' | '8강';
+export type PlacementRank = '우승' | '준우승' | '4강' | '8강' | `${number}강`;
 
 export interface PodiumSummary {
   champion: RawEntry | null;

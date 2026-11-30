@@ -719,7 +719,14 @@ export function BracketTreeView({
                     ? 'bg-blue-600 text-white shadow-sm'
                     : rank === '4강'
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-slate-200 text-slate-700 border border-slate-300';
+                    : rank === '8강'
+                    ? 'bg-slate-600 text-white'
+                    : 'bg-slate-100 text-slate-600 border border-slate-300';
+
+                const rankTitle =
+                  rank === '우승' || rank === '준우승' || rank === '4강'
+                    ? rank
+                    : `${rank} 탈락`;
 
                 return (
                   <button
@@ -738,7 +745,7 @@ export function BracketTreeView({
                       height: '22px',
                     }}
                     className={`rounded-md text-[11px] font-black flex items-center justify-center transition hover:scale-105 ${badgeStyle}`}
-                    title={`${slot.entry!.name} (${rank}) — 클릭하여 전체 경로 추적`}
+                    title={`${slot.entry!.name} (${rankTitle}) — 클릭하여 전체 경로 추적`}
                   >
                     {rank}
                   </button>

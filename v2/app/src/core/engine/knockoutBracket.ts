@@ -210,7 +210,7 @@ export function buildMainBracket(
 }
 
 /**
- * 토너먼트 라운드 배열로부터 최종 입상(우승 / 준우승 / 4강 / 8강) 자동 집계
+ * 토너먼트 라운드 배열로부터 최종 성적(우승 / 준우승 / 4강 / 8강 / 16강 / 32강 / 64강 / 128강) 자동 집계
  */
 export function computePodiumAndPlacements(rounds: BracketRound[]): {
   placementMap: Map<string, PlacementRank>;
@@ -222,6 +222,7 @@ export function computePodiumAndPlacements(rounds: BracketRound[]): {
   const L = rounds.length;
   if (L === 0) return { placementMap, podium };
 
+  // 결승 -> 우승 / 준우승
   const finalMatch = rounds[L - 1]?.matches[0];
   if (finalMatch?.winner?.entry) {
     podium.champion = finalMatch.winner.entry;
@@ -233,24 +234,17 @@ export function computePodiumAndPlacements(rounds: BracketRound[]): {
     }
   }
 
-  if (L >= 2) {
-    rounds[L - 2].matches.forEach((m) => {
+  // 결승 이전 모든 라운드(4강, 8강, 16강, 32강, 64강, 128강) 탈락자 성적 자동 기록
+  for (let rIdx = L - 2; rIdx >= 0; rIdx--) {
+    const r = rounds[rIdx];
+    const rankLabel = r.roundName as PlacementRank;
+    r.matches.forEach((m) => {
       if (!m.winner) return;
       const loser = m.winner === m.slot1 ? m.slot2 : m.slot1;
       if (loser?.entry && !placementMap.has(loser.entry.id)) {
-        podium.semis.push(loser.entry);
-        placementMap.set(loser.entry.id, '4강');
-      }
-    });
-  }
-
-  if (L >= 3) {
-    rounds[L - 3].matches.forEach((m) => {
-      if (!m.winner) return;
-      const loser = m.winner === m.slot1 ? m.slot2 : m.slot1;
-      if (loser?.entry && !placementMap.has(loser.entry.id)) {
-        podium.quarters.push(loser.entry);
-        placementMap.set(loser.entry.id, '8강');
+        placementMap.set(loser.entry.id, rankLabel);
+        if (rankLabel === '4강') podium.semis.push(loser.entry);
+        else if (rankLabel === '8강') podium.quarters.push(loser.entry);
       }
     });
   }
