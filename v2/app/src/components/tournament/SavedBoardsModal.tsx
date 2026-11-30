@@ -47,6 +47,7 @@ export function SavedBoardsModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [savingCurrent, setSavingCurrent] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const fetchBoards = async () => {
     setLoading(true);
@@ -82,12 +83,27 @@ export function SavedBoardsModal({
 
   const handleDelete = async (slug: string, title: string) => {
     if (!isHost) return;
-    if (!window.confirm(`"${title}" 대회를 DB에서 영구 삭제할까요?\n(해당 대회의 모든 스코어도 함께 삭제됩니다.)`)) {
+    if (
+      !window.confirm(
+        `"${title}" 대회를 DB에서 완전히 삭제할까요?\n\n※ 이 대회의 경기 점수·입상·개인전적·상대전적만 삭제되며, 다른 대회 기록은 전혀 영향받지 않습니다.`
+      )
+    ) {
       return;
     }
     const ok = await deleteSavedBoardFromDb(slug);
     if (ok) {
       setBoards((prev) => prev.filter((b) => b.slug !== slug));
+      try {
+        localStorage.removeItem(`pingpong_v2_scores_${slug}`);
+      } catch {
+        // ignore
+      }
+      setStatusNotice(`🗑️ "${title}" 대회가 DB에서 깔끔하게 삭제되었습니다.`);
+      if (slug === currentSlug) {
+        onSelectDefault();
+      }
+    } else {
+      setStatusNotice(`⚠️ "${title}" 삭제 중 오류가 발생했습니다.`);
     }
   };
 
@@ -140,6 +156,11 @@ export function SavedBoardsModal({
 
         {/* Body */}
         <div className="p-4 overflow-y-auto space-y-3 flex-1">
+          {statusNotice && (
+            <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-black text-emerald-800">
+              {statusNotice}
+            </div>
+          )}
           {/* DB 미연결 안내 배너 */}
           {connected === false && (
             <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
@@ -302,13 +323,13 @@ export function SavedBoardsModal({
                         >
                           <ExternalLink className="w-3.5 h-3.5" /> 열기
                         </button>
-                        {isHost && b.slug !== 'daejeon_8th_live' && (
+                        {isHost && (
                           <button
                             onClick={() => handleDelete(b.slug, b.title)}
-                            className="h-8 w-8 rounded-lg border border-rose-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center"
-                            title="DB에서 삭제"
+                            className="h-8 px-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-black inline-flex items-center gap-1"
+                            title="이 대회와 관련 경기·통계만 DB에서 완전 삭제"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" /> 삭제
                           </button>
                         )}
                       </div>

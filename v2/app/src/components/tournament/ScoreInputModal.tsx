@@ -1,7 +1,7 @@
 // v2/app/src/components/tournament/ScoreInputModal.tsx
 // 오픈대회 & 동호회 리그 공용 원터치 세트 스코어 입력 모달
 
-import { Trophy, X } from 'lucide-react';
+import { Trash2, Trophy, X } from 'lucide-react';
 import { CO_CHAMPION_SCORE } from '../../core/engine/types';
 
 export interface ScoreModalTarget {
@@ -24,11 +24,19 @@ const DEFAULT_BEST_OF_5: { label: string; s1: number; s2: number }[] = [
 
 interface ScoreInputModalProps {
   modal: ScoreModalTarget | null;
+  hasExistingScore?: boolean;
   onClose: () => void;
   onApply: (s1: number, s2: number) => void;
+  onDeleteScore?: () => void;
 }
 
-export function ScoreInputModal({ modal, onClose, onApply }: ScoreInputModalProps) {
+export function ScoreInputModal({
+  modal,
+  hasExistingScore = false,
+  onClose,
+  onApply,
+  onDeleteScore,
+}: ScoreInputModalProps) {
   if (!modal) return null;
 
   return (
@@ -71,6 +79,18 @@ export function ScoreInputModal({ modal, onClose, onApply }: ScoreInputModalProp
             >
               <Trophy className="w-4 h-4 text-amber-900" />
               공동우승 처리 ({modal.p1Label} · {modal.p2Label})
+            </button>
+          </div>
+        )}
+        {/* 기존 입력된 점수 1경기만 삭제(미입력 복원) */}
+        {hasExistingScore && onDeleteScore && (
+          <div className="mt-3 pt-2.5 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={onDeleteScore}
+              className="w-full h-10 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs inline-flex items-center justify-center gap-1.5 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> 이 경기 점수만 지우기 (대기 상태로 복원)
             </button>
           </div>
         )}

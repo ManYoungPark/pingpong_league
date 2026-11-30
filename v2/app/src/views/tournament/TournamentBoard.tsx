@@ -27,6 +27,7 @@ import { CUSTOM_DATASET_STORAGE_KEY } from '../../core/engine/autoDraw';
 import {
   checkLiveBoardsDb,
   clearBoardScoresInDb,
+  deleteSingleMatchScoreFromDb,
   generateBoardSlug,
   loadBoardBySlug,
   loadBoardScoresOnly,
@@ -626,6 +627,27 @@ export function TournamentBoard() {
     setScoreModal(null);
   };
 
+  const deleteCurrentModalScore = () => {
+    if (!scoreModal || !isHost) return;
+    if (scoreModal.kind === 'group') {
+      const curDivMap = { ...(groupScoresByDiv[currentDiv.id] || {}) };
+      delete curDivMap[scoreModal.key];
+      const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: curDivMap };
+      commitFullScores(nextGroup, bracketScoresByDiv);
+    } else {
+      const curDivMap = { ...(bracketScoresByDiv[currentDiv.id] || {}) };
+      delete curDivMap[scoreModal.key];
+      const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: curDivMap };
+      commitFullScores(groupScoresByDiv, nextBracket);
+    }
+    if (dbConnected) {
+      void deleteSingleMatchScoreFromDb(roomId, currentDiv.id, scoreModal.kind, scoreModal.key);
+    }
+    setScoreModal(null);
+    setSyncFlashMsg('🗑️ 해당 경기 점수가 초기화되었습니다.');
+    setTimeout(() => setSyncFlashMsg(null), 2200);
+  };
+
   // 데모용: 현재 부문 예선 전 경기 랜덤 자동 채우기 (본선 자동 진출 즉시 확인!)
   const simulateAllGroups = () => {
     if (!isHost) return;
@@ -1169,8 +1191,15 @@ export function TournamentBoard() {
       {/* 공용 원터치 세트 스코어 입력 모달 */}
       <ScoreInputModal
         modal={scoreModal}
+        hasExistingScore={Boolean(
+          scoreModal &&
+            (scoreModal.kind === 'group'
+              ? curGroupScores[scoreModal.key]
+              : curBracketScores[scoreModal.key])
+        )}
         onClose={() => setScoreModal(null)}
         onApply={applyScore}
+        onDeleteScore={deleteCurrentModalScore}
       />
 
       {/* 공용 통합 통계 대시보드 & 4시트 엑셀(.xlsx) & DB 마감 정산 모달 */}

@@ -291,6 +291,34 @@ export async function upsertBulkScoresToDb(
   }
 }
 
+/** 단일 경기 스코어 1건만 삭제 (미입력 상태로 되돌리기) */
+export async function deleteSingleMatchScoreFromDb(
+  boardSlug: string,
+  divId: string,
+  kind: 'group' | 'bracket',
+  matchKey: string
+): Promise<boolean> {
+  try {
+    const { error: err1 } = await sbV2
+      .from('live_match_scores')
+      .delete()
+      .eq('board_slug', boardSlug)
+      .eq('div_id', divId)
+      .eq('kind', kind)
+      .eq('match_key', matchKey);
+    await sbV2
+      .from('head_to_head_logs')
+      .delete()
+      .eq('board_slug', boardSlug)
+      .eq('div_id', divId)
+      .eq('kind', kind)
+      .eq('match_key', matchKey);
+    return !err1;
+  } catch {
+    return false;
+  }
+}
+
 /** 특정 부문(또는 전체) 스코어 삭제 (초기화용) */
 export async function clearBoardScoresInDb(boardSlug: string, divId?: string): Promise<boolean> {
   try {
