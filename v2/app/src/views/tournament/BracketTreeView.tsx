@@ -53,6 +53,7 @@ export function BracketTreeView({
     return isDesktop && rounds.length >= 2 && r1Count <= 32 ? 'split' : 'single';
   };
   const [layoutMode, setLayoutMode] = useState<'split' | 'single'>(computeDefaultLayout);
+  const [cardStyle, setCardStyle] = useState<'ultraslim' | 'uniform'>('ultraslim');
   const isSplit = layoutMode === 'split' && rounds.length >= 2 && r1Count >= 2;
 
   const computeDefaultZoom = (split = isSplit) => {
@@ -198,11 +199,13 @@ export function BracketTreeView({
   const halfRounds = finalRoundIdx; // 결승 이전 라운드 수
   const halfFirstRoundCount = Math.max(1, firstRoundCount / 2);
 
-  // A안(전체 슬림) + B안(2라운드부터 초슬림 1줄 카드) 가변 폭/높이
+  // A안(uniform: 모든 라운드 동호회 포함 슬림) vs B안(ultraslim: 2라운드부터 초슬림 1줄 카드)
   const r0CardW = eventType === 'team' ? 176 : 148;
-  const nextCardW = eventType === 'team' ? 142 : 114;
+  const nextCardW =
+    cardStyle === 'uniform' ? r0CardW : eventType === 'team' ? 142 : 114;
   const getRoundW = (rIdx: number) => (rIdx === 0 ? r0CardW : nextCardW);
-  const getRoundH = (rIdx: number) => (rIdx === 0 ? 58 : 50);
+  const getRoundH = (rIdx: number) =>
+    rIdx === 0 || cardStyle === 'uniform' ? 58 : 50;
   const getRowOffset = (rIdx: number) => getRoundH(rIdx) / 4;
 
   // 단방향 & 좌우대칭 각 라운드 X 좌표 사전 계산
@@ -381,6 +384,33 @@ export function BracketTreeView({
         </div>
 
         <div className="flex items-center gap-1.5 ml-auto">
+          {/* A안(동호회 포함) / B안(초슬림) 카드 전환 스위치 */}
+          <div className="inline-flex bg-white border border-slate-300 rounded-lg p-0.5 gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCardStyle('ultraslim')}
+              className={`h-6 px-2 rounded text-[11px] font-black transition ${
+                cardStyle === 'ultraslim'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+              title="B안: 1라운드만 동호회 표시, 2라운드부터 1줄 초슬림"
+            >
+              초슬림
+            </button>
+            <button
+              type="button"
+              onClick={() => setCardStyle('uniform')}
+              className={`h-6 px-2 rounded text-[11px] font-black transition ${
+                cardStyle === 'uniform'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+              title="A안: 모든 라운드에 동호회명 표시 (슬림 균일폭)"
+            >
+              동호회 포함
+            </button>
+          </div>
           {/* ⇄ 좌우 대칭 / → 단방향 레이아웃 스위치 */}
           {rounds.length >= 2 && r1Count >= 2 && (
             <div className="inline-flex bg-white border border-slate-300 rounded-lg p-0.5 gap-0.5 shrink-0">
@@ -1042,7 +1072,7 @@ export function BracketTreeView({
             {rounds.map((r, rIdx) => {
               const cardW = getRoundW(rIdx);
               const cardH = getRoundH(rIdx);
-              const isFirstRound = rIdx === 0;
+              const showSubline = rIdx === 0 || cardStyle === 'uniform';
               return r.matches.map((m, mIdx) => {
                 const cy = getMatchCenterY(rIdx, mIdx);
                 const top = 44 + cy - cardH / 2;
@@ -1154,8 +1184,8 @@ export function BracketTreeView({
                                 ? `${isChampWin ? '👑' : isOpponentOfTracked ? '⚔️' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
                                 : row.slot.label}
                             </div>
-                            {/* B안: 동호회명/명단은 1라운드에만 표시 -> 2라운드부터 초슬림 1줄! */}
-                            {isFirstRound && row.slot.entry && eventType === 'singles' && (
+                            {/* B안(초슬림): 1라운드만 표시 / A안(동호회 포함): 모든 라운드 표시 */}
+                            {showSubline && row.slot.entry && eventType === 'singles' && (
                               <div
                                 className={`text-[9.5px] font-semibold truncate leading-tight ${
                                   isOpponentOfTracked
@@ -1168,7 +1198,7 @@ export function BracketTreeView({
                                 {row.slot.entry.club}
                               </div>
                             )}
-                            {isFirstRound &&
+                            {showSubline &&
                               row.slot.entry &&
                               eventType === 'team' &&
                               row.slot.entry.roster &&
