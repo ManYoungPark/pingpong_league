@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   Trophy,
@@ -17,8 +17,10 @@ import {
   Lock,
   Unlock,
   Printer,
+  PlusCircle,
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
+import { CUSTOM_DATASET_STORAGE_KEY } from '../../core/engine/autoDraw';
 import { parseTournamentExcel } from '../../core/excelParser';
 import {
   connectLiveRoom,
@@ -57,8 +59,21 @@ interface SearchHit {
 }
 
 export function TournamentBoard() {
-  const [dataset, setDataset] = useState<DaejeonTournamentDataset>(DEFAULT_DATASET);
-  const [isUploadedData, setIsUploadedData] = useState<boolean>(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialCustom = useMemo<DaejeonTournamentDataset | null>(() => {
+    if (searchParams.get('source') !== 'custom') return null;
+    try {
+      const raw = localStorage.getItem(CUSTOM_DATASET_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as DaejeonTournamentDataset;
+      return parsed?.divisions?.length ? parsed : null;
+    } catch {
+      return null;
+    }
+  }, [searchParams]);
+
+  const [dataset, setDataset] = useState<DaejeonTournamentDataset>(initialCustom || DEFAULT_DATASET);
+  const [isUploadedData, setIsUploadedData] = useState<boolean>(Boolean(initialCustom));
   const [uploadNotice, setUploadNotice] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -317,6 +332,9 @@ export function TournamentBoard() {
     setDataset(DEFAULT_DATASET);
     setIsUploadedData(false);
     setUploadNotice(null);
+    if (searchParams.get('source')) {
+      setSearchParams({});
+    }
     setGroupScoresByDiv({});
     setBracketScoresByDiv({});
     setHighlightedGroupNo(null);
@@ -564,6 +582,15 @@ export function TournamentBoard() {
                   <Lock className="w-3.5 h-3.5" /> 관전 전용
                 </button>
               )}
+
+              {/* 🛠️ 새 대회 개설 · 웹 접수 · 자동 조편성 마법사 */}
+              <Link
+                to="/create"
+                className="inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-black px-3 py-2 rounded-lg transition shadow-sm"
+                title="새 대회 개설(자유 부문명·단식/복식/단체전) 및 웹 참가 접수·자동 조편성"
+              >
+                <PlusCircle className="w-3.5 h-3.5" /> 대회 개설
+              </Link>
 
               {/* 📊 대회 접수·진행 현황 대시보드 & 4시트 엑셀(.xlsx) 다운로드 */}
               <button
