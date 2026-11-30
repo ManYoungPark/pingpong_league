@@ -1,10 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
-import { Trophy, ZoomIn, ZoomOut, Dices } from 'lucide-react';
-import type { BracketMatch, BracketSlot } from '../../core/tournamentEngine';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Trophy, ZoomIn, ZoomOut, Dices, Search, X } from 'lucide-react';
+import type { BracketMatch, BracketSlot, RawEntry } from '../../core/tournamentEngine';
 
 interface BracketRound {
   roundName: string;
   matches: BracketMatch[];
+}
+
+interface PlayerMatchRecord {
+  roundIndex: number;
+  matchIdx: number;
+  roundName: string;
+  match: BracketMatch;
+  opponentLabel: string;
+  result: 'win' | 'loss' | 'bye' | 'pending';
+  scoreText: string;
+}
+
+interface BracketPlayerSummary {
+  entry: RawEntry;
+  matches: PlayerMatchRecord[];
+  highestRound: string;
 }
 
 interface BracketTreeViewProps {
@@ -32,10 +48,112 @@ export function BracketTreeView({
   const defaultZoom = r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
   const [zoom, setZoom] = useState<number>(defaultZoom);
   const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
+  const [pinnedEntryId, setPinnedEntryId] = useState<string | null>(null);
+  const [treeSearch, setTreeSearch] = useState<string>('');
+
+  const activeTrackId = hoveredEntryId || pinnedEntryId;
 
   useEffect(() => {
     setZoom(r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1);
-  }, [r1Count]);
+    setPinnedEntryId(null);
+    setTreeSearch('');
+  }, [r1Count, rounds[0]?.matches[0]?.slot1?.entry?.id]);
+
+  // 현재 본선 트리에 배치된 모든 선수와 각 선수의 라운드별 경기·상대 이력 인덱싱
+  const playerMap = useMemo(() => {
+    const map = new Map<string, BracketPlayerSummary>();
+    rounds.forEach((r, rIdx) => {
+      r.matches.forEach((m, mIdx) => {
+        const pairs: [BracketSlot, BracketSlot, boolean][] = [
+          [m.slot1, m.slot2, true],
+          [m.slot2, m.slot1, false],
+        ];
+        pairs.forEach(([me, opp, isSlot1]) => {
+          if (!me.entry) return;
+          const id = me.entry.id;
+          if (!map.has(id)) {
+            map.set(id, { entry: me.entry, matches: [], highestRound: r.roundName });
+          }
+          const summary = map.get(id)!;
+          summary.highestRound = r.roundName;
+
+          let result: PlayerMatchRecord['result'] = 'pending';
+          let scoreText = '';
+          if (opp.isBye) {
+            result = 'bye';
+            scoreText = '부전승';
+          } else if (m.winner) {
+            result = m.winner === me ? 'win' : 'loss';
+            if (m.score) {
+              scoreText = isSlot1 ? `${m.score.s1}:${m.score.s2}` : `${m.score.s2}:${m.score.s1}`;
+            }
+          }
+          const opponentLabel = opp.isBye
+            ? 'BYE'
+            : opp.entry
+            ? `${opp.entry.name}${opp.entry.grade ? `(${opp.entry.grade})` : ''}`
+            : opp.label;
+
+          summary.matches.push({
+            roundIndex: rIdx,
+            matchIdx: mIdx,
+            roundName: r.roundName,
+            match: m,
+            opponentLabel,
+            result,
+            scoreText,
+          });
+        });
+      });
+    });
+
+    if (champion?.entry && map.has(champion.entry.id)) {
+      map.get(champion.entry.id)!.highestRound = '🏆 우승';
+    }
+    return map;
+  }, [rounds, champion]);
+
+  const searchMatches = useMemo(() => {
+    const q = treeSearch.trim().toLowerCase();
+    if (!q) return [];
+    const out: BracketPlayerSummary[] = [];
+    for (const s of playerMap.values()) {
+      const rosterText = (s.entry.roster || []).map((x) => x.name).join(' ').toLowerCase();
+      if (
+        s.entry.name.toLowerCase().includes(q) ||
+        s.entry.club.toLowerCase().includes(q) ||
+        rosterText.includes(q)
+      ) {
+        out.push(s);
+        if (out.length >= 20) break;
+      }
+    }
+    return out;
+  }, [playerMap, treeSearch]);
+
+  const pinnedSummary = pinnedEntryId ? playerMap.get(pinnedEntryId) || null : null;
+
+  // 추적 중인 선수가 상대한(대결한) 선수들의 ID 집합 (상대방 진입선도 연보라색으로 함께 표시!)
+  const trackedOpponentMatchIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!activeTrackId) return set;
+    const summary = playerMap.get(activeTrackId);
+    if (!summary) return set;
+    summary.matches.forEach((rec) => {
+      if (rec.roundIndex > 0) {
+        // 이전 라운드에서 현재 매치의 상대방이 올라온 매치 ID 기록
+        const prevTop = rounds[rec.roundIndex - 1]?.matches[rec.matchIdx * 2];
+        const prevBot = rounds[rec.roundIndex - 1]?.matches[rec.matchIdx * 2 + 1];
+        if (prevTop && prevTop.winner?.entry?.id !== activeTrackId && prevTop.winner?.entry?.id) {
+          set.add(prevTop.matchId);
+        }
+        if (prevBot && prevBot.winner?.entry?.id !== activeTrackId && prevBot.winner?.entry?.id) {
+          set.add(prevBot.matchId);
+        }
+      }
+    });
+    return set;
+  }, [activeTrackId, playerMap, rounds]);
 
   if (!rounds.length) return null;
 
@@ -55,9 +173,12 @@ export function BracketTreeView({
     return centerY;
   };
 
-  const getLineStyle = (winnerId: string | null) => {
-    if (hoveredEntryId && winnerId === hoveredEntryId) {
-      return { stroke: '#e11d48', width: 3.6, priority: 3 };
+  const getLineStyle = (winnerId: string | null, matchId?: string) => {
+    if (activeTrackId && winnerId === activeTrackId) {
+      return { stroke: '#e11d48', width: 3.8, priority: 4 };
+    }
+    if (activeTrackId && matchId && trackedOpponentMatchIds.has(matchId)) {
+      return { stroke: '#9333ea', width: 2.8, priority: 3 };
     }
     if (championId && winnerId === championId) {
       return { stroke: '#f59e0b', width: 3.4, priority: 2 };
@@ -73,6 +194,24 @@ export function BracketTreeView({
   const finalRoundIdx = rounds.length - 1;
   const finalCenterY = getMatchCenterY(finalRoundIdx, 0);
   const champX = getColX(rounds.length);
+
+  const scrollToMatch = (rIdx: number, mIdx: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const cy = getMatchCenterY(rIdx, mIdx);
+    const targetLeft = Math.max(0, getColX(rIdx) * zoom - 80);
+    const targetTop = Math.max(0, (44 + cy) * zoom - el.clientHeight / 2);
+    el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+  };
+
+  const selectSearchPlayer = (summary: BracketPlayerSummary) => {
+    setPinnedEntryId(summary.entry.id);
+    setTreeSearch('');
+    const firstMatch = summary.matches[0];
+    if (firstMatch) {
+      setTimeout(() => scrollToMatch(firstMatch.roundIndex, firstMatch.matchIdx), 60);
+    }
+  };
 
   const scrollToRound = (colIdx: number, centerVertical = false) => {
     const el = scrollRef.current;
@@ -142,24 +281,124 @@ export function BracketTreeView({
         </div>
       </div>
 
-      {/* Color Legend Bar */}
-      <div className="px-4 py-1.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
+      {/* Color Legend + In-Tree Player Search Bar */}
+      <div className="px-4 py-2 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 h-1 rounded-full bg-amber-500 inline-block" /> 우승자 진출 경로
+            <span className="w-4 h-1 rounded-full bg-amber-500 inline-block" /> 우승자 경로
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 h-1 rounded-full bg-blue-600 inline-block" /> 승자(진출) 경로
+            <span className="w-4 h-1 rounded-full bg-blue-600 inline-block" /> 승자(진출)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block" />
             <span className="text-slate-400 line-through">탈락</span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-rose-600">
-            <span className="w-4 h-1 rounded-full bg-rose-600 inline-block" /> 선수에 마우스를 올리면 경로 추적
+            <span className="w-4 h-1 rounded-full bg-rose-600 inline-block" /> 선택 선수 경로
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-purple-700">
+            <span className="w-4 h-1 rounded-full bg-purple-600 inline-block" /> 대결 상대 진입선
           </span>
         </div>
+
+        {/* 트리 내 본선 선수 검색창 */}
+        <div className="relative w-full sm:w-64">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            value={treeSearch}
+            onChange={(e) => setTreeSearch(e.target.value)}
+            placeholder="본선 트리 내 선수·동호회 검색..."
+            className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:border-rose-500 outline-none"
+          />
+          {treeSearch && (
+            <button
+              onClick={() => setTreeSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {treeSearch.trim() && (
+            <div className="absolute right-0 left-0 top-9 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto z-50 divide-y divide-slate-100">
+              {searchMatches.length === 0 ? (
+                <div className="p-3 text-center text-xs text-slate-500">
+                  본선에 배치된 "{treeSearch}" 선수가 없습니다.
+                </div>
+              ) : (
+                searchMatches.map((s) => (
+                  <button
+                    key={s.entry.id}
+                    onClick={() => selectSearchPlayer(s)}
+                    className="w-full text-left px-3 py-2 hover:bg-rose-50 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {s.entry.name}{' '}
+                        <span className="text-[11px] font-bold text-blue-600">{s.entry.grade}</span>
+                      </div>
+                      <div className="text-[10px] font-semibold text-slate-500 truncate">
+                        {s.entry.club}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 shrink-0">
+                      {s.highestRound}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Pinned Player Match History Strip (누구랑 진행했는지 한눈에 보기 + 클릭 이동) */}
+      {pinnedSummary && (
+        <div className="px-4 py-2.5 bg-rose-50/90 border-b border-rose-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-black text-rose-800 mr-1">
+              📌 {pinnedSummary.entry.name} {pinnedSummary.entry.grade} ({pinnedSummary.entry.club}) ·{' '}
+              <span className="underline">{pinnedSummary.highestRound}</span>:
+            </span>
+            {pinnedSummary.matches.map((rec, i) => (
+              <button
+                key={`${rec.match.matchId}-${i}`}
+                onClick={() => scrollToMatch(rec.roundIndex, rec.matchIdx)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-black border transition inline-flex items-center gap-1 ${
+                  rec.result === 'win' || rec.result === 'bye'
+                    ? 'bg-white border-rose-300 text-rose-800 hover:bg-rose-100'
+                    : rec.result === 'loss'
+                    ? 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
+                    : 'bg-white border-slate-200 text-slate-500'
+                }`}
+                title="클릭하면 트리에서 이 경기로 이동합니다"
+              >
+                <span>{rec.roundName}</span>
+                <span className="opacity-60">vs</span>
+                <span className="text-purple-800">{rec.opponentLabel}</span>
+                {rec.scoreText && (
+                  <span
+                    className={`px-1.5 rounded ${
+                      rec.result === 'win' || rec.result === 'bye'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-slate-300 text-slate-700'
+                    }`}
+                  >
+                    {rec.result === 'win' ? `승 ${rec.scoreText}` : rec.result === 'loss' ? `패 ${rec.scoreText}` : rec.scoreText}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => setPinnedEntryId(null)}
+            className="h-7 px-2.5 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 text-[11px] font-black inline-flex items-center gap-1 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" /> 추적 해제
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Bracket Canvas */}
       <div ref={scrollRef} className="overflow-x-auto overflow-y-auto max-h-[75vh] p-4 bg-slate-50/40">
@@ -232,8 +471,8 @@ export function BracketTreeView({
 
                       const topId = mTop?.winner?.entry?.id || null;
                       const botId = mBot?.winner?.entry?.id || null;
-                      const topStyle = getLineStyle(topId);
-                      const botStyle = getLineStyle(botId);
+                      const topStyle = getLineStyle(topId, mTop?.matchId);
+                      const botStyle = getLineStyle(botId, mBot?.matchId);
 
                       const topIsHl = topStyle.priority >= 2;
                       const botIsHl = botStyle.priority >= 2;
@@ -302,9 +541,9 @@ export function BracketTreeView({
                 const isByeMatch = m.slot1.isBye || m.slot2.isBye;
                 const canInput = !isByeMatch && Boolean(m.slot1.entry && m.slot2.entry);
                 const winnerId = m.winner?.entry?.id || null;
-                const isHoveredCard = Boolean(
-                  hoveredEntryId &&
-                    (m.slot1.entry?.id === hoveredEntryId || m.slot2.entry?.id === hoveredEntryId)
+                const isTrackedCard = Boolean(
+                  activeTrackId &&
+                    (m.slot1.entry?.id === activeTrackId || m.slot2.entry?.id === activeTrackId)
                 );
                 const isChampCard = Boolean(championId && winnerId === championId);
 
@@ -322,7 +561,7 @@ export function BracketTreeView({
                     className={`rounded-xl border-2 bg-white shadow-sm flex flex-col justify-between overflow-hidden transition ${
                       canInput ? 'cursor-pointer hover:shadow-md' : ''
                     } ${
-                      isHoveredCard
+                      isTrackedCard
                         ? 'border-rose-500 ring-2 ring-rose-200'
                         : isChampCard
                         ? 'border-amber-500 ring-2 ring-amber-100'
@@ -339,7 +578,10 @@ export function BracketTreeView({
                     ].map((row, idx) => {
                       const entryId = row.slot.entry?.id || null;
                       const isLost = Boolean(m.winner) && !row.isWin && !row.slot.isBye;
-                      const isHoveredRow = Boolean(hoveredEntryId && entryId === hoveredEntryId);
+                      const isTrackedRow = Boolean(activeTrackId && entryId === activeTrackId);
+                      const isOpponentOfTracked = Boolean(
+                        isTrackedCard && !isTrackedRow && !row.slot.isBye && row.slot.entry
+                      );
                       const isChampRow = Boolean(championId && entryId === championId && row.isWin);
 
                       return (
@@ -350,8 +592,10 @@ export function BracketTreeView({
                           className={`px-2.5 h-[35px] flex items-center justify-between gap-1.5 transition ${
                             idx === 0 ? 'border-b border-slate-100' : ''
                           } ${
-                            isHoveredRow
-                              ? 'bg-rose-50'
+                            isTrackedRow
+                              ? 'bg-rose-100/90'
+                              : isOpponentOfTracked
+                              ? 'bg-purple-50/90'
                               : isChampRow
                               ? 'bg-amber-50'
                               : row.isWin
@@ -366,8 +610,10 @@ export function BracketTreeView({
                               className={`text-xs truncate ${
                                 row.slot.isBye
                                   ? 'text-slate-400 italic font-semibold'
-                                  : isHoveredRow
-                                  ? 'text-rose-700 font-black'
+                                  : isTrackedRow
+                                  ? 'text-rose-800 font-black'
+                                  : isOpponentOfTracked
+                                  ? 'text-purple-900 font-extrabold'
                                   : isChampRow
                                   ? 'text-amber-900 font-black'
                                   : row.isWin
@@ -382,13 +628,17 @@ export function BracketTreeView({
                               {row.slot.isBye
                                 ? 'BYE (부전승)'
                                 : row.slot.entry
-                                ? `${isChampRow ? '👑 ' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
+                                ? `${isChampRow ? '👑 ' : isOpponentOfTracked ? '⚔️ ' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
                                 : row.slot.label}
                             </div>
                             {row.slot.entry && eventType === 'singles' && (
                               <div
                                 className={`text-[10px] font-semibold truncate leading-tight ${
-                                  isLost ? 'text-slate-400' : 'text-slate-500'
+                                  isOpponentOfTracked
+                                    ? 'text-purple-600'
+                                    : isLost
+                                    ? 'text-slate-400'
+                                    : 'text-slate-500'
                                 }`}
                               >
                                 {row.slot.label} · {row.slot.entry.club}
@@ -397,8 +647,10 @@ export function BracketTreeView({
                           </div>
                           <span
                             className={`text-xs font-black shrink-0 min-w-[18px] text-right ${
-                              isHoveredRow
+                              isTrackedRow
                                 ? 'text-rose-700'
+                                : isOpponentOfTracked
+                                ? 'text-purple-700'
                                 : isChampRow
                                 ? 'text-amber-700'
                                 : row.isWin
