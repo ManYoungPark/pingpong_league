@@ -33,11 +33,12 @@ interface BracketTreeViewProps {
   onSimulateBracket?: () => void;
 }
 
-const UNIT_H = 70; // Round 0 vertical pitch per match (다이어트: 92 -> 70)
-const CONN_W = 22; // 연결선 폭 (34 -> 22)
-const BADGE_COL_W = 46; // 좌/우 입상 배지 여백 (60 -> 46)
-const CHAMP_W = 196; // 우승·준우승·공동 3등 통합 입상 박스 폭
-const CHAMP_H = 104; // 우승·준우승·공동 3등 통합 입상 박스 높이
+const SLOT_PITCH = 40; // 1라운드 개별 선수 박스 세로 간격 (1박스 = 1명)
+const CONN_W = 24; // 정통 ┐/┘ 포크 연결선 폭
+const BADGE_COL_W = 44; // 좌/우 외곽 입상 배지 여백
+const CENTER_GAP = 64; // 좌우 대칭 모드 중앙 결승 연결 구간 폭
+const CHAMP_W = 196; // 우승·준우승·공동 3등 입상 박스 폭
+const CHAMP_H = 98;
 
 export function BracketTreeView({
   rounds,
@@ -48,6 +49,7 @@ export function BracketTreeView({
 }: BracketTreeViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const r1Count = rounds[0]?.matches.length || 0;
+
   const computeDefaultLayout = (): 'split' | 'single' => {
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
     return isDesktop && rounds.length >= 2 && r1Count <= 32 ? 'split' : 'single';
@@ -58,16 +60,17 @@ export function BracketTreeView({
 
   const computeFitZoom = (canvasW: number) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    if (isMobile) return r1Count >= 64 ? 0.65 : 0.8;
+    if (isMobile) return r1Count >= 64 ? 0.65 : 0.78;
     const containerW = scrollRef.current?.clientWidth
       ? scrollRef.current.clientWidth - 42
       : Math.min(typeof window !== 'undefined' ? window.innerWidth - 72 : 1200, 1206);
     if (r1Count <= 32 && canvasW > 0) {
       return Math.min(1, Math.max(0.45, Math.floor((containerW / canvasW) * 100) / 100));
     }
-    return isSplit ? 0.65 : 0.85;
+    return isSplit ? 0.62 : 0.85;
   };
-  const [zoom, setZoom] = useState<number>(0.9);
+
+  const [zoom, setZoom] = useState<number>(0.88);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
   const [pinnedEntryId, setPinnedEntryId] = useState<string | null>(null);
@@ -82,7 +85,7 @@ export function BracketTreeView({
     setTreeSearch('');
   }, [r1Count, rounds[0]?.matches[0]?.slot1?.entry?.id]);
 
-  // 공용 두 손가락 핀치 줌 훅 연동 (35% ~ 150%)
+  // 두 손가락 핀치 줌 (35% ~ 150%)
   usePinchZoom({
     scrollRef,
     zoom,
@@ -92,7 +95,7 @@ export function BracketTreeView({
     deps: [isFullscreen],
   });
 
-  // 현재 본선 트리에 배치된 모든 선수와 각 선수의 라운드별 경기·상대 이력 인덱싱
+  // 본선 트리 전체 선수 및 라운드별 경기 이력 인덱싱
   const playerMap = useMemo(() => {
     const map = new Map<string, BracketPlayerSummary>();
     rounds.forEach((r, rIdx) => {
@@ -115,6 +118,9 @@ export function BracketTreeView({
           if (opp.isBye) {
             result = 'bye';
             scoreText = '부전승';
+          } else if (m.isCoChampion) {
+            result = 'win';
+            scoreText = '공동우승';
           } else if (m.winner) {
             result = m.winner === me ? 'win' : 'loss';
             if (m.score) {
@@ -140,7 +146,15 @@ export function BracketTreeView({
       });
     });
 
-    if (champion?.entry && map.has(champion.entry.id)) {
+    const finalMatch = rounds[rounds.length - 1]?.matches[0];
+    if (finalMatch?.isCoChampion) {
+      if (finalMatch.slot1.entry && map.has(finalMatch.slot1.entry.id)) {
+        map.get(finalMatch.slot1.entry.id)!.highestRound = '🏆 공동우승';
+      }
+      if (finalMatch.slot2.entry && map.has(finalMatch.slot2.entry.id)) {
+        map.get(finalMatch.slot2.entry.id)!.highestRound = '🏆 공동우승';
+      }
+    } else if (champion?.entry && map.has(champion.entry.id)) {
       map.get(champion.entry.id)!.highestRound = '🏆 우승';
     }
     return map;
@@ -166,7 +180,7 @@ export function BracketTreeView({
 
   const pinnedSummary = pinnedEntryId ? playerMap.get(pinnedEntryId) || null : null;
 
-  // 추적 중인 선수가 상대한(대결한) 선수들의 ID 집합 (상대방 진입선도 연보라색으로 함께 표시!)
+  // 추적 중인 선수의 상대방 진입선(보라색)
   const trackedOpponentMatchIds = useMemo(() => {
     const set = new Set<string>();
     if (!activeTrackId) return set;
@@ -174,7 +188,6 @@ export function BracketTreeView({
     if (!summary) return set;
     summary.matches.forEach((rec) => {
       if (rec.roundIndex > 0) {
-        // 이전 라운드에서 현재 매치의 상대방이 올라온 매치 ID 기록
         const prevTop = rounds[rec.roundIndex - 1]?.matches[rec.matchIdx * 2];
         const prevBot = rounds[rec.roundIndex - 1]?.matches[rec.matchIdx * 2 + 1];
         if (prevTop && prevTop.winner?.entry?.id !== activeTrackId && prevTop.winner?.entry?.id) {
@@ -188,57 +201,52 @@ export function BracketTreeView({
     return set;
   }, [activeTrackId, playerMap, rounds]);
 
-  // 최종 입상(우승 / 준우승 / 4강 / 8강) 공용 코어 함수로 자동 집계
   const { placementMap, podium } = useMemo(() => computePodiumAndPlacements(rounds), [rounds]);
 
-  const championId = champion?.entry?.id || null;
-  const firstRoundCount = rounds[0]?.matches.length || 0;
-  const finalRoundIdx = Math.max(0, rounds.length - 1);
-  const halfRounds = finalRoundIdx; // 결승 이전 라운드 수
-  const halfFirstRoundCount = Math.max(1, firstRoundCount / 2);
+  // === 1박스 = 1명 정통 토너먼트 트리 좌표 계산 ===
+  const L = rounds.length;
+  const firstRoundMatches = rounds[0]?.matches.length || 0;
+  const finalRoundIdx = Math.max(0, L - 1);
 
-  // A안(uniform: 모든 라운드 동호회 포함 슬림) vs B안(ultraslim: 2라운드부터 초슬림 1줄 카드)
-  const r0CardW = eventType === 'team' ? 176 : 148;
-  const nextCardW =
-    cardStyle === 'uniform' ? r0CardW : eventType === 'team' ? 142 : 114;
-  const getRoundW = (rIdx: number) => (rIdx === 0 ? r0CardW : nextCardW);
-  const getRoundH = (rIdx: number) =>
-    rIdx === 0 || cardStyle === 'uniform' ? 58 : 50;
-  const getRowOffset = (rIdx: number) => getRoundH(rIdx) / 4;
+  const r0BoxW = eventType === 'team' ? 168 : 144;
+  const nextBoxW = cardStyle === 'uniform' ? r0BoxW : eventType === 'team' ? 138 : 110;
+  const getBoxW = (rIdx: number) => (rIdx === 0 ? r0BoxW : nextBoxW);
+  const getBoxH = (rIdx: number) => (rIdx === 0 || cardStyle === 'uniform' ? 34 : 28);
 
-  // 단방향 & 좌우대칭 각 라운드 X 좌표 사전 계산
+  // 좌측 라운드 컬럼 X (0 .. L-1)
   const leftColXs: number[] = [];
-  for (let r = 0; r < rounds.length; r++) {
-    leftColXs[r] = r === 0 ? BADGE_COL_W : leftColXs[r - 1] + getRoundW(r - 1) + CONN_W;
+  for (let r = 0; r < L; r++) {
+    leftColXs[r] = r === 0 ? BADGE_COL_W : leftColXs[r - 1] + getBoxW(r - 1) + CONN_W;
   }
 
-  const centerFinalX =
-    halfRounds > 0 ? leftColXs[halfRounds - 1] + getRoundW(halfRounds - 1) + CONN_W : BADGE_COL_W;
+  // 좌우 대칭 시 중앙축 & 우측 라운드 컬럼 X (L-1 .. 0 미러링)
+  const centerAxisX =
+    L > 0 ? leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CENTER_GAP / 2 : BADGE_COL_W;
 
-  const rightColXs: number[] = new Array(rounds.length).fill(0);
-  if (isSplit) {
-    for (let r = halfRounds - 1; r >= 0; r--) {
-      rightColXs[r] =
-        r === halfRounds - 1
-          ? centerFinalX + getRoundW(finalRoundIdx) + CONN_W
-          : rightColXs[r + 1] + getRoundW(r + 1) + CONN_W;
+  const rightColXs: number[] = new Array(L).fill(0);
+  if (isSplit && L > 0) {
+    rightColXs[finalRoundIdx] = centerAxisX + CENTER_GAP / 2;
+    for (let r = finalRoundIdx - 1; r >= 0; r--) {
+      rightColXs[r] = rightColXs[r + 1] + getBoxW(r + 1) + CONN_W;
     }
   }
 
-  const rightBadgeX = isSplit ? (rightColXs[0] || 0) + getRoundW(0) + 6 : 0;
+  const rightBadgeX = isSplit && L > 0 ? rightColXs[0] + getBoxW(0) + 6 : 0;
 
-  // 레이아웃 모드별 캔버스 크기
+  // 세로 높이: 단방향은 전체 슬롯(2 * firstRoundMatches), 좌우 대칭은 절반(firstRoundMatches)
+  const slotsPerSide = isSplit ? firstRoundMatches : firstRoundMatches * 2;
   const totalHeight = isSplit
-    ? Math.max(halfFirstRoundCount * UNIT_H, 270)
-    : firstRoundCount * UNIT_H;
+    ? Math.max(slotsPerSide * SLOT_PITCH, 260)
+    : Math.max(slotsPerSide * SLOT_PITCH, 160);
+  const yPadOffset = (totalHeight - slotsPerSide * SLOT_PITCH) / 2;
 
-  const totalWidth = !rounds.length
+  const totalWidth = !L
     ? 0
     : isSplit
     ? rightBadgeX + BADGE_COL_W
-    : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W + CHAMP_W + 12;
+    : leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CONN_W + CHAMP_W + 12;
 
-  // PC에서 32강 이하(또는 64강)가 가로 스크롤 없이 화면 폭에 딱 맞게 자동 맞춤
+  // PC 자동 화면 폭 맞춤 (32강·64강 가로 스크롤 0)
   useEffect(() => {
     if (!totalWidth) return;
     const applyFit = () => setZoom(computeFitZoom(totalWidth));
@@ -250,94 +258,58 @@ export function BracketTreeView({
     };
   }, [totalWidth, layoutMode, cardStyle, isFullscreen, r1Count]);
 
-  if (!rounds.length) return null;
+  if (!L) return null;
 
-  const isRightSideMatch = (rIdx: number, mIdx: number) => {
-    if (!isSplit || rIdx === finalRoundIdx) return false;
-    const half = rounds[rIdx].matches.length / 2;
-    return mIdx >= half;
+  // slotIdx (0 .. 2*M - 1)가 우측 산에 속하는지 판별
+  const isRightSlot = (rIdx: number, slotIdx: number) => {
+    if (!isSplit) return false;
+    const halfSlots = rounds[rIdx].matches.length; // 전체 슬롯(2M)의 절반 = M
+    return slotIdx >= halfSlots;
   };
 
-  const getMatchX = (rIdx: number, mIdx: number) => {
-    if (!isSplit) return leftColXs[rIdx];
-    if (rIdx === finalRoundIdx) return centerFinalX;
-    return isRightSideMatch(rIdx, mIdx) ? rightColXs[rIdx] : leftColXs[rIdx];
+  const getSlotX = (rIdx: number, slotIdx: number) =>
+    isRightSlot(rIdx, slotIdx) ? rightColXs[rIdx] : leftColXs[rIdx];
+
+  const getSlotCenterY = (rIdx: number, slotIdx: number) => {
+    const halfSlots = rounds[rIdx].matches.length;
+    const localSlot = isSplit && slotIdx >= halfSlots ? slotIdx - halfSlots : slotIdx;
+    return yPadOffset + (localSlot + 0.5) * Math.pow(2, rIdx) * SLOT_PITCH;
   };
 
-  const getMatchCenterY = (rIdx: number, mIdx: number) => {
-    if (!isSplit) {
-      return (mIdx + 0.5) * Math.pow(2, rIdx) * UNIT_H;
-    }
-    if (rIdx === finalRoundIdx) {
-      return Math.max(totalHeight / 2 + 44, 185);
-    }
-    const half = rounds[rIdx].matches.length / 2;
-    const localIdx = mIdx >= half ? mIdx - half : mIdx;
-    const rawSpan = halfFirstRoundCount * UNIT_H;
-    const yOffset = (totalHeight - rawSpan) / 2;
-    return yOffset + (localIdx + 0.5) * Math.pow(2, rIdx) * UNIT_H;
-  };
+  const finalY = isSplit
+    ? getSlotCenterY(finalRoundIdx, 0)
+    : (getSlotCenterY(finalRoundIdx, 0) + getSlotCenterY(finalRoundIdx, 1)) / 2;
 
-  // 승자가 위쪽 슬롯이면 상단 행(-rowOffset), 아래쪽 슬롯이면 하단 행(+rowOffset)에서 선이 출발
-  const getWinnerExitY = (m: BracketMatch | undefined, centerY: number, rIdx: number) => {
-    const off = getRowOffset(rIdx);
-    if (!m?.winner) return centerY;
-    if (m.winner === m.slot1) return centerY - off;
-    if (m.winner === m.slot2) return centerY + off;
-    return centerY;
-  };
+  const champX = isSplit
+    ? centerAxisX - CHAMP_W / 2
+    : leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CONN_W;
+  const champTopY = isSplit
+    ? Math.max(38, 44 + finalY - CHAMP_H - 36)
+    : 44 + finalY - CHAMP_H / 2;
 
-  const getLoserExitY = (m: BracketMatch | undefined, centerY: number, rIdx: number) => {
-    const off = getRowOffset(rIdx);
-    if (!m?.winner) return null;
-    if (m.winner === m.slot1) return centerY + off;
-    if (m.winner === m.slot2) return centerY - off;
-    return null;
-  };
-
-  // 선 색상 규칙: 4강 이상(우승=빨강, 준우승=파랑, 4강=초록) 전용 색, 일반 승자=주황 실선, 탈락=회색 점선
+  // 선 색상 규칙: 우승=빨강, 준우승=파랑, 4강=초록, 일반 승자=주황, 추적=핑크, 상대=보라
   const getLineStyle = (winnerId: string | null, matchId?: string) => {
     if (activeTrackId && winnerId === activeTrackId) {
-      return { stroke: '#db2777', width: 3.6, priority: 5 };
+      return { stroke: '#db2777', width: 3.4, priority: 5 };
     }
     if (activeTrackId && matchId && trackedOpponentMatchIds.has(matchId)) {
       return { stroke: '#9333ea', width: 2.6, priority: 4 };
     }
     const rank = winnerId ? placementMap.get(winnerId) : undefined;
-    if (rank === '우승') {
-      return { stroke: '#dc2626', width: 3.4, priority: 4 };
-    }
-    if (rank === '준우승') {
-      return { stroke: '#2563eb', width: 2.9, priority: 3 };
-    }
-    if (rank === '4강') {
-      return { stroke: '#059669', width: 2.5, priority: 2 };
-    }
-    if (winnerId) {
-      return { stroke: '#ea580c', width: 2.0, priority: 1 };
-    }
+    if (rank === '우승') return { stroke: '#dc2626', width: 3.2, priority: 4 };
+    if (rank === '준우승') return { stroke: '#2563eb', width: 2.8, priority: 3 };
+    if (rank === '4강') return { stroke: '#059669', width: 2.4, priority: 2 };
+    if (winnerId) return { stroke: '#ea580c', width: 2.0, priority: 1 };
     return { stroke: '#cbd5e1', width: 1.3, priority: 0 };
   };
-
-  const getColX = (rIdx: number) =>
-    rIdx < leftColXs.length
-      ? leftColXs[rIdx]
-      : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W;
-
-  const finalCenterY = getMatchCenterY(finalRoundIdx, 0);
-  const champX = isSplit
-    ? centerFinalX + (getRoundW(finalRoundIdx) - CHAMP_W) / 2
-    : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W;
-  const champTopY = isSplit
-    ? Math.max(40, 44 + finalCenterY - getRoundH(finalRoundIdx) / 2 - CHAMP_H - 18)
-    : 44 + finalCenterY - CHAMP_H / 2;
 
   const scrollToMatch = (rIdx: number, mIdx: number) => {
     const el = scrollRef.current;
     if (!el) return;
-    const cy = getMatchCenterY(rIdx, mIdx);
-    const mx = getMatchX(rIdx, mIdx);
-    const mw = getRoundW(rIdx);
+    const slotIdx = mIdx * 2;
+    const cy = getSlotCenterY(rIdx, slotIdx);
+    const mx = getSlotX(rIdx, slotIdx);
+    const mw = getBoxW(rIdx);
     const targetLeft = Math.max(0, mx * zoom - el.clientWidth / 2 + (mw * zoom) / 2);
     const targetTop = Math.max(0, (44 + cy) * zoom - el.clientHeight / 2);
     el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
@@ -356,17 +328,22 @@ export function BracketTreeView({
     const el = scrollRef.current;
     if (!el) return;
     const targetX =
-      isSplit && colIdx >= finalRoundIdx ? centerFinalX : getColX(colIdx);
-    const targetW = colIdx < rounds.length ? getRoundW(colIdx) : CHAMP_W;
+      isSplit && colIdx >= finalRoundIdx
+        ? centerAxisX - 100
+        : colIdx < L
+        ? leftColXs[colIdx]
+        : champX;
     const targetLeft =
       isSplit && colIdx >= finalRoundIdx
-        ? Math.max(0, targetX * zoom - el.clientWidth / 2 + (targetW * zoom) / 2)
+        ? Math.max(0, centerAxisX * zoom - el.clientWidth / 2)
         : Math.max(0, targetX * zoom - 24);
     const targetTop = centerVertical
-      ? Math.max(0, (44 + finalCenterY) * zoom - el.clientHeight / 2)
+      ? Math.max(0, (44 + finalY) * zoom - el.clientHeight / 2)
       : el.scrollTop;
     el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
   };
+
+  const finalMatch = rounds[finalRoundIdx]?.matches[0];
 
   return (
     <div
@@ -383,14 +360,14 @@ export function BracketTreeView({
           {rounds.map((r, idx) => (
             <button
               key={`jump-${r.roundName}`}
-              onClick={() => scrollToRound(idx, idx >= rounds.length - 2)}
+              onClick={() => scrollToRound(idx, idx >= L - 2)}
               className="h-7 px-2.5 rounded-full bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-black text-slate-700 transition whitespace-nowrap shrink-0"
             >
               {r.roundName}
             </button>
           ))}
           <button
-            onClick={() => scrollToRound(rounds.length, true)}
+            onClick={() => scrollToRound(L, true)}
             className="h-7 px-2.5 rounded-full bg-amber-100 border border-amber-300 hover:bg-amber-200 text-[11px] font-black text-amber-900 transition whitespace-nowrap shrink-0"
           >
             🏆 우승
@@ -408,7 +385,7 @@ export function BracketTreeView({
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
-              title="B안: 1라운드만 동호회 표시, 2라운드부터 1줄 초슬림"
+              title="1라운드만 동호회 표시, 2라운드부터 1줄 초슬림"
             >
               초슬림
             </button>
@@ -420,13 +397,14 @@ export function BracketTreeView({
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
-              title="A안: 모든 라운드에 동호회명 표시 (슬림 균일폭)"
+              title="모든 라운드에 동호회명 표시"
             >
               동호회 포함
             </button>
           </div>
+
           {/* ⇄ 좌우 대칭 / → 단방향 레이아웃 스위치 */}
-          {rounds.length >= 2 && r1Count >= 2 && (
+          {L >= 2 && r1Count >= 2 && (
             <div className="inline-flex bg-white border border-slate-300 rounded-lg p-0.5 gap-0.5 shrink-0">
               <button
                 type="button"
@@ -436,7 +414,6 @@ export function BracketTreeView({
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
-                title="좌우 대칭형 (양쪽에서 중앙 결승으로 모임 · 세로 길이 50% 압축)"
               >
                 ⇄ 좌우 대칭
               </button>
@@ -448,20 +425,19 @@ export function BracketTreeView({
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
-                title="단방향형 (왼쪽에서 오른쪽으로 한 방향 진행)"
               >
                 → 단방향
               </button>
             </div>
           )}
+
           {onSimulateBracket && (
             <button
               onClick={() => {
                 onSimulateBracket();
-                setTimeout(() => scrollToRound(Math.max(0, rounds.length - 2), true), 120);
+                setTimeout(() => scrollToRound(Math.max(0, L - 2), true), 120);
               }}
               className="hidden md:inline-flex h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black items-center gap-1 shadow-sm transition"
-              title="본선 전체를 랜덤 점수로 우승자까지 한 번에 시뮬레이션합니다"
             >
               <Dices className="w-3.5 h-3.5" /> 본선 랜덤 완성
             </button>
@@ -497,7 +473,6 @@ export function BracketTreeView({
                 ? 'bg-slate-900 text-white'
                 : 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
             }`}
-            title="스마트폰/태블릿에서 트리 대진표를 화면 가득 채워 봅니다"
           >
             {isFullscreen ? (
               <>
@@ -522,7 +497,7 @@ export function BracketTreeView({
             <span className="w-4 h-1 rounded-full bg-blue-600 inline-block" /> 준우승
           </span>
           <span className="inline-flex items-center gap-1.5 text-emerald-700">
-            <span className="w-4 h-1 rounded-full bg-emerald-600 inline-block" /> 4강
+            <span className="w-4 h-1 rounded-full bg-emerald-600 inline-block" /> 공동 3등
           </span>
           <span className="inline-flex items-center gap-1.5 text-orange-700">
             <span className="w-4 h-1 rounded-full bg-orange-600 inline-block" /> 승자(진출)
@@ -532,7 +507,6 @@ export function BracketTreeView({
           </span>
         </div>
 
-        {/* 트리 내 본선 선수 검색창 */}
         <div className="relative w-full sm:w-64">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -583,7 +557,7 @@ export function BracketTreeView({
         </div>
       </div>
 
-      {/* Pinned Player Match History Strip (누구랑 진행했는지 한눈에 보기 + 클릭 이동) */}
+      {/* Pinned Player Match History Strip */}
       {pinnedSummary && (
         <div className="px-4 py-2.5 bg-rose-50/90 border-b border-rose-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -602,7 +576,6 @@ export function BracketTreeView({
                     ? 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
                     : 'bg-white border-slate-200 text-slate-500'
                 }`}
-                title="클릭하면 트리에서 이 경기로 이동합니다"
               >
                 <span>{rec.roundName}</span>
                 <span className="opacity-60">vs</span>
@@ -615,7 +588,11 @@ export function BracketTreeView({
                         : 'bg-slate-300 text-slate-700'
                     }`}
                   >
-                    {rec.result === 'win' ? `승 ${rec.scoreText}` : rec.result === 'loss' ? `패 ${rec.scoreText}` : rec.scoreText}
+                    {rec.result === 'win' && rec.scoreText !== '공동우승'
+                      ? `승 ${rec.scoreText}`
+                      : rec.result === 'loss'
+                      ? `패 ${rec.scoreText}`
+                      : rec.scoreText}
                   </span>
                 )}
               </button>
@@ -630,12 +607,12 @@ export function BracketTreeView({
         </div>
       )}
 
-      {/* Scrollable Bracket Canvas (1손가락 스크롤 + 2손가락 핀치 줌) */}
+      {/* Scrollable Bracket Canvas */}
       <div
         ref={scrollRef}
         style={{ touchAction: 'pan-x pan-y' }}
         className={`overflow-x-auto overflow-y-auto p-3 md:p-4 bg-slate-50/40 ${
-          isFullscreen ? 'flex-1' : 'max-h-[75vh]'
+          isFullscreen ? 'flex-1' : 'max-h-[78vh]'
         }`}
       >
         <div
@@ -658,46 +635,33 @@ export function BracketTreeView({
             {isSplit ? (
               <>
                 {rounds.map((r, rIdx) => {
-                  const colW = getRoundW(rIdx);
-                  if (rIdx === finalRoundIdx) {
-                    return (
-                      <div
-                        key="hdr-final"
-                        style={{
-                          position: 'absolute',
-                          left: `${centerFinalX}px`,
-                          top: 0,
-                          width: `${colW}px`,
-                        }}
-                        className="h-7 rounded-md bg-amber-500 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
-                      >
-                        <Trophy className="w-3 h-3" /> {r.roundName}
-                      </div>
-                    );
-                  }
-                  const leftX = getMatchX(rIdx, 0);
-                  const rightX = getMatchX(rIdx, r.matches.length - 1);
+                  const colW = getBoxW(rIdx);
+                  const isFinal = rIdx === finalRoundIdx;
                   return (
                     <div key={`hdr-split-${r.roundName}`}>
                       <div
                         style={{
                           position: 'absolute',
-                          left: `${leftX}px`,
+                          left: `${leftColXs[rIdx]}px`,
                           top: 0,
                           width: `${colW}px`,
                         }}
-                        className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
+                        className={`h-7 rounded-md text-[11px] font-black flex items-center justify-center shadow-sm ${
+                          isFinal ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-white'
+                        }`}
                       >
                         {r.roundName}
                       </div>
                       <div
                         style={{
                           position: 'absolute',
-                          left: `${rightX}px`,
+                          left: `${rightColXs[rIdx]}px`,
                           top: 0,
                           width: `${colW}px`,
                         }}
-                        className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
+                        className={`h-7 rounded-md text-[11px] font-black flex items-center justify-center shadow-sm ${
+                          isFinal ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-white'
+                        }`}
                       >
                         {r.roundName}
                       </div>
@@ -712,11 +676,15 @@ export function BracketTreeView({
                     key={`hdr-${r.roundName}`}
                     style={{
                       position: 'absolute',
-                      left: `${getColX(rIdx)}px`,
+                      left: `${leftColXs[rIdx]}px`,
                       top: 0,
-                      width: `${getRoundW(rIdx)}px`,
+                      width: `${getBoxW(rIdx)}px`,
                     }}
-                    className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
+                    className={`h-7 rounded-md text-[11px] font-black flex items-center justify-center shadow-sm ${
+                      rIdx === finalRoundIdx
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-900 text-white'
+                    }`}
                   >
                     {r.roundName}
                   </div>
@@ -730,12 +698,12 @@ export function BracketTreeView({
                   }}
                   className="h-7 rounded-md bg-amber-500 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
                 >
-                  <Trophy className="w-3 h-3" /> 최종 우승
+                  <Trophy className="w-3 h-3" /> 최종 입상
                 </div>
               </>
             )}
 
-            {/* SVG Connector Lines Layer (일반선 -> 강조선 2패스 렌더링으로 우승/추적 경로가 항상 위로!) */}
+            {/* SVG 정통 ┐/┘ 포크 연결선 레이어 (일반선 -> 강조선 2패스) */}
             <svg
               width={totalWidth}
               height={totalHeight}
@@ -744,151 +712,109 @@ export function BracketTreeView({
               {[false, true].map((isHighlightPass) => (
                 <g key={isHighlightPass ? 'hl' : 'base'}>
                   {rounds.map((r, rIdx) => {
-                    if (rIdx >= rounds.length - 1) return null;
-                    const nextMatches = rounds[rIdx + 1].matches;
-                    const curW = getRoundW(rIdx);
-                    const nextW = getRoundW(rIdx + 1);
-                    const nextOff = getRowOffset(rIdx + 1);
+                    // 좌우 대칭의 결승전은 아래 전용 중앙 연결선으로 처리
+                    if (isSplit && rIdx === finalRoundIdx) return null;
+                    const curW = getBoxW(rIdx);
+                    const nextW = rIdx < finalRoundIdx ? getBoxW(rIdx + 1) : CHAMP_W;
 
-                    // 좌우 대칭 모드에서 4강(halfRounds - 1) -> 중앙 결승 연결 전용 처리
-                    if (isSplit && rIdx === finalRoundIdx - 1) {
-                      const mLeft = r.matches[0];
-                      const mRight = r.matches[1];
-                      const yLeftC = getMatchCenterY(rIdx, 0);
-                      const yRightC = getMatchCenterY(rIdx, 1);
-                      const yLeftStart = getWinnerExitY(mLeft, yLeftC, rIdx);
-                      const yRightStart = getWinnerExitY(mRight, yRightC, rIdx);
-                      const yLeftLose = getLoserExitY(mLeft, yLeftC, rIdx);
-                      const yRightLose = getLoserExitY(mRight, yRightC, rIdx);
+                    return r.matches.map((m, mIdx) => {
+                      const topSlotIdx = mIdx * 2;
+                      const botSlotIdx = mIdx * 2 + 1;
+                      const onRight = isRightSlot(rIdx, topSlotIdx);
 
-                      const leftX1 = getMatchX(rIdx, 0) + curW;
-                      const leftMid = leftX1 + CONN_W / 2;
-                      const leftX2 = centerFinalX;
+                      const yTop = getSlotCenterY(rIdx, topSlotIdx);
+                      const yBot = getSlotCenterY(rIdx, botSlotIdx);
+                      const yMid = (yTop + yBot) / 2;
 
-                      const rightX1 = getMatchX(rIdx, 1);
-                      const rightMid = rightX1 - CONN_W / 2;
-                      const rightX2 = centerFinalX + nextW;
+                      const x1 = onRight
+                        ? getSlotX(rIdx, topSlotIdx)
+                        : getSlotX(rIdx, topSlotIdx) + curW;
+                      const xMid = onRight ? x1 - CONN_W / 2 : x1 + CONN_W / 2;
+                      const x2 =
+                        rIdx < finalRoundIdx
+                          ? onRight
+                            ? getSlotX(rIdx + 1, mIdx) + nextW
+                            : getSlotX(rIdx + 1, mIdx)
+                          : champX;
 
-                      const leftStyle = getLineStyle(mLeft?.winner?.entry?.id || null, mLeft?.matchId);
-                      const rightStyle = getLineStyle(mRight?.winner?.entry?.id || null, mRight?.matchId);
-                      const leftHl = leftStyle.priority >= 2;
-                      const rightHl = rightStyle.priority >= 2;
+                      const hasWinner = Boolean(m.winner);
+                      const winId = m.winner?.entry?.id || null;
+                      const winStyle = getLineStyle(winId, m.matchId);
+                      const isHl = winStyle.priority >= 2;
 
-                      const yFinalTop = finalCenterY - nextOff;
-                      const yFinalBot = finalCenterY + nextOff;
+                      // 단방향 결승 공동우승 시 양쪽 다 우승 빨간 실선!
+                      if (m.isCoChampion) {
+                        const coStyle = getLineStyle(m.slot1.entry?.id || null, m.matchId);
+                        const coHl = coStyle.priority >= 2;
+                        return (
+                          <g key={`fork-${m.matchId}-${isHighlightPass ? 'h' : 'b'}`}>
+                            {coHl === isHighlightPass && (
+                              <>
+                                <path
+                                  d={`M ${x1} ${yTop} H ${xMid} V ${yMid} H ${x2}`}
+                                  fill="none"
+                                  stroke={coStyle.stroke}
+                                  strokeWidth={coStyle.width}
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                                <path
+                                  d={`M ${x1} ${yBot} H ${xMid} V ${yMid}`}
+                                  fill="none"
+                                  stroke={coStyle.stroke}
+                                  strokeWidth={coStyle.width}
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </>
+                            )}
+                          </g>
+                        );
+                      }
+
+                      if (!hasWinner) {
+                        return !isHighlightPass ? (
+                          <g key={`fork-${m.matchId}-wait`}>
+                            <path
+                              d={`M ${x1} ${yTop} H ${xMid} V ${yMid} H ${x2}`}
+                              fill="none"
+                              stroke="#cbd5e1"
+                              strokeWidth={1.3}
+                            />
+                            <path
+                              d={`M ${x1} ${yBot} H ${xMid} V ${yMid}`}
+                              fill="none"
+                              stroke="#cbd5e1"
+                              strokeWidth={1.3}
+                            />
+                          </g>
+                        ) : null;
+                      }
+
+                      const winIsTop = m.winner === m.slot1;
+                      const yWin = winIsTop ? yTop : yBot;
+                      const yLose = winIsTop ? yBot : yTop;
+                      const loserSlot = winIsTop ? m.slot2 : m.slot1;
 
                       return (
-                        <g key={`conn-semi-final-${isHighlightPass ? 'h' : 'b'}`}>
-                          {!isHighlightPass && yLeftLose !== null && (
+                        <g key={`fork-${m.matchId}-${isHighlightPass ? 'h' : 'b'}`}>
+                          {/* 패자 점선 (BYE가 아닐 때만 깔끔하게 정중앙 yMid에서 합류!) */}
+                          {!isHighlightPass && !loserSlot.isBye && (
                             <path
-                              d={`M ${leftX1} ${yLeftLose} H ${leftMid} V ${yLeftStart}`}
+                              d={`M ${x1} ${yLose} H ${xMid} V ${yMid}`}
                               fill="none"
                               stroke="#94a3b8"
-                              strokeWidth={1.5}
+                              strokeWidth={1.6}
                               strokeDasharray="4 3"
                             />
                           )}
-                          {!isHighlightPass && yRightLose !== null && (
+                          {/* 승자 정통 포크 실선 (─┐ 또는 ─┘ 한 번만 꺾여 다음 박스 정중앙으로 직결!) */}
+                          {isHl === isHighlightPass && (
                             <path
-                              d={`M ${rightX1} ${yRightLose} H ${rightMid} V ${yRightStart}`}
+                              d={`M ${x1} ${yWin} H ${xMid} V ${yMid} H ${x2}`}
                               fill="none"
-                              stroke="#94a3b8"
-                              strokeWidth={1.5}
-                              strokeDasharray="4 3"
-                            />
-                          )}
-                          {leftHl === isHighlightPass && (
-                            <path
-                              d={`M ${leftX1} ${yLeftStart} H ${leftMid} V ${yFinalTop} H ${leftX2}`}
-                              fill="none"
-                              stroke={leftStyle.stroke}
-                              strokeWidth={leftStyle.width}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          )}
-                          {rightHl === isHighlightPass && (
-                            <path
-                              d={`M ${rightX1} ${yRightStart} H ${rightMid} V ${yFinalBot} H ${rightX2}`}
-                              fill="none"
-                              stroke={rightStyle.stroke}
-                              strokeWidth={rightStyle.width}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          )}
-                        </g>
-                      );
-                    }
-
-                    return nextMatches.map((_, nextIdx) => {
-                      const mTop = r.matches[nextIdx * 2];
-                      const mBot = r.matches[nextIdx * 2 + 1];
-                      const isRight = isRightSideMatch(rIdx + 1, nextIdx);
-
-                      const x1 = isRight
-                        ? getMatchX(rIdx, nextIdx * 2)
-                        : getMatchX(rIdx, nextIdx * 2) + curW;
-                      const xMid = isRight ? x1 - CONN_W / 2 : x1 + CONN_W / 2;
-                      const x2 = isRight
-                        ? getMatchX(rIdx + 1, nextIdx) + nextW
-                        : getMatchX(rIdx + 1, nextIdx);
-
-                      const yTopCenter = getMatchCenterY(rIdx, nextIdx * 2);
-                      const yBotCenter = getMatchCenterY(rIdx, nextIdx * 2 + 1);
-                      const yTopStart = getWinnerExitY(mTop, yTopCenter, rIdx);
-                      const yBotStart = getWinnerExitY(mBot, yBotCenter, rIdx);
-                      const yTopLose = getLoserExitY(mTop, yTopCenter, rIdx);
-                      const yBotLose = getLoserExitY(mBot, yBotCenter, rIdx);
-                      const yMid = (yTopCenter + yBotCenter) / 2;
-
-                      const topId = mTop?.winner?.entry?.id || null;
-                      const botId = mBot?.winner?.entry?.id || null;
-                      const topStyle = getLineStyle(topId, mTop?.matchId);
-                      const botStyle = getLineStyle(botId, mBot?.matchId);
-
-                      const topIsHl = topStyle.priority >= 2;
-                      const botIsHl = botStyle.priority >= 2;
-
-                      const yNextTop = yMid - nextOff;
-                      const yNextBot = yMid + nextOff;
-
-                      return (
-                        <g key={`conn-${rIdx}-${nextIdx}-${isHighlightPass ? 'h' : 'b'}`}>
-                          {!isHighlightPass && yTopLose !== null && (
-                            <path
-                              d={`M ${x1} ${yTopLose} H ${xMid} V ${yTopStart}`}
-                              fill="none"
-                              stroke="#94a3b8"
-                              strokeWidth={1.5}
-                              strokeDasharray="4 3"
-                            />
-                          )}
-                          {!isHighlightPass && yBotLose !== null && (
-                            <path
-                              d={`M ${x1} ${yBotLose} H ${xMid} V ${yBotStart}`}
-                              fill="none"
-                              stroke="#94a3b8"
-                              strokeWidth={1.5}
-                              strokeDasharray="4 3"
-                            />
-                          )}
-                          {topIsHl === isHighlightPass && (
-                            <path
-                              d={`M ${x1} ${yTopStart} H ${xMid} V ${yNextTop} H ${x2}`}
-                              fill="none"
-                              stroke={topStyle.stroke}
-                              strokeWidth={topStyle.width}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          )}
-                          {botIsHl === isHighlightPass && (
-                            <path
-                              d={`M ${x1} ${yBotStart} H ${xMid} V ${yNextBot} H ${x2}`}
-                              fill="none"
-                              stroke={botStyle.stroke}
-                              strokeWidth={botStyle.width}
+                              stroke={winStyle.stroke}
+                              strokeWidth={winStyle.width}
                               strokeLinecap="round"
                               strokeLinejoin="round"
                             />
@@ -898,56 +824,83 @@ export function BracketTreeView({
                     });
                   })}
 
-                  {/* Final -> Champion connector */}
-                  {(() => {
-                    const finalMatch = rounds[finalRoundIdx]?.matches[0];
-                    const fStyle = getLineStyle(championId);
-                    const fIsHl = fStyle.priority >= 2;
-                    const finalW = getRoundW(finalRoundIdx);
-                    const finalH = getRoundH(finalRoundIdx);
+                  {/* 좌우 대칭 모드: 중앙 결승 좌측 선수 <-> 우측 선수 & 위쪽 입상 박스 수직 연결선 */}
+                  {isSplit && finalMatch && (() => {
+                    const leftEndX = leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx);
+                    const rightStartX = rightColXs[finalRoundIdx];
+                    const yStemTop = champTopY - 44 + CHAMP_H;
 
-                    if (isSplit) {
-                      const cx = centerFinalX + finalW / 2;
-                      const yFrom = finalCenterY - finalH / 2;
-                      const yTo = champTopY - 44 + CHAMP_H;
-                      return (
-                        <g>
-                          {fIsHl === isHighlightPass && (
+                    const leftId = finalMatch.slot1.entry?.id || null;
+                    const rightId = finalMatch.slot2.entry?.id || null;
+
+                    const leftWon = Boolean(
+                      finalMatch.isCoChampion || finalMatch.winner === finalMatch.slot1
+                    );
+                    const rightWon = Boolean(
+                      finalMatch.isCoChampion || finalMatch.winner === finalMatch.slot2
+                    );
+
+                    const leftStyle = getLineStyle(leftWon ? leftId : null, finalMatch.matchId);
+                    const rightStyle = getLineStyle(rightWon ? rightId : null, finalMatch.matchId);
+                    const stemStyle = getLineStyle(
+                      finalMatch.winner?.entry?.id || null,
+                      finalMatch.matchId
+                    );
+
+                    return (
+                      <g key={`split-final-${isHighlightPass ? 'h' : 'b'}`}>
+                        {/* 좌측 결승 진출자 -> 중앙 */}
+                        {leftWon ? (
+                          leftStyle.priority >= 2 === isHighlightPass && (
                             <path
-                              d={`M ${cx} ${yFrom} V ${yTo}`}
+                              d={`M ${leftEndX} ${finalY} H ${centerAxisX}`}
                               fill="none"
-                              stroke={fStyle.stroke}
-                              strokeWidth={fStyle.width}
+                              stroke={leftStyle.stroke}
+                              strokeWidth={leftStyle.width}
                               strokeLinecap="round"
                             />
-                          )}
-                        </g>
-                      );
-                    }
-
-                    const fExitY = getWinnerExitY(finalMatch, finalCenterY, finalRoundIdx);
-                    const fLoseY = getLoserExitY(finalMatch, finalCenterY, finalRoundIdx);
-                    const fx1 = getColX(finalRoundIdx) + finalW;
-                    const fxMid = fx1 + CONN_W / 2;
-                    return (
-                      <g>
-                        {!isHighlightPass && fLoseY !== null && (
-                          <path
-                            d={`M ${fx1} ${fLoseY} H ${fxMid} V ${fExitY}`}
-                            fill="none"
-                            stroke="#94a3b8"
-                            strokeWidth={1.5}
-                            strokeDasharray="4 3"
-                          />
+                          )
+                        ) : (
+                          !isHighlightPass && (
+                            <path
+                              d={`M ${leftEndX} ${finalY} H ${centerAxisX}`}
+                              fill="none"
+                              stroke={finalMatch.winner ? '#94a3b8' : '#cbd5e1'}
+                              strokeWidth={finalMatch.winner ? 1.6 : 1.3}
+                              strokeDasharray={finalMatch.winner ? '4 3' : undefined}
+                            />
+                          )
                         )}
-                        {fIsHl === isHighlightPass && (
+                        {/* 우측 결승 진출자 -> 중앙 */}
+                        {rightWon ? (
+                          rightStyle.priority >= 2 === isHighlightPass && (
+                            <path
+                              d={`M ${rightStartX} ${finalY} H ${centerAxisX}`}
+                              fill="none"
+                              stroke={rightStyle.stroke}
+                              strokeWidth={rightStyle.width}
+                              strokeLinecap="round"
+                            />
+                          )
+                        ) : (
+                          !isHighlightPass && (
+                            <path
+                              d={`M ${rightStartX} ${finalY} H ${centerAxisX}`}
+                              fill="none"
+                              stroke={finalMatch.winner ? '#94a3b8' : '#cbd5e1'}
+                              strokeWidth={finalMatch.winner ? 1.6 : 1.3}
+                              strokeDasharray={finalMatch.winner ? '4 3' : undefined}
+                            />
+                          )
+                        )}
+                        {/* 중앙 -> 위쪽 입상 박스 수직 실선 */}
+                        {(stemStyle.priority >= 2) === isHighlightPass && (
                           <path
-                            d={`M ${fx1} ${fExitY} H ${fxMid} V ${finalCenterY} H ${champX}`}
+                            d={`M ${centerAxisX} ${finalY} V ${yStemTop}`}
                             fill="none"
-                            stroke={fStyle.stroke}
-                            strokeWidth={fStyle.width}
+                            stroke={finalMatch.winner ? stemStyle.stroke : '#cbd5e1'}
+                            strokeWidth={finalMatch.winner ? stemStyle.width : 1.3}
                             strokeLinecap="round"
-                            strokeLinejoin="round"
                           />
                         )}
                       </g>
@@ -957,19 +910,17 @@ export function BracketTreeView({
               ))}
             </svg>
 
-            {/* 외곽 입상 배지 컬럼 (단방향: 좌측 / 좌우 대칭: 좌·우 양쪽 외곽!) */}
-            {rounds[0]?.matches.map((m, mIdx) => {
-              const cy = getMatchCenterY(0, mIdx);
-              const off0 = getRowOffset(0);
-              const onRightEdge = isRightSideMatch(0, mIdx);
-              return [
-                { slot: m.slot1, y: 44 + cy - off0 },
-                { slot: m.slot2, y: 44 + cy + off0 },
-              ].map(({ slot, y }, sIdx) => {
+            {/* 외곽 입상 배지 컬럼 (1라운드 선수 옆 좌·우 외곽) */}
+            {rounds[0]?.matches.map((m, mIdx) =>
+              [m.slot1, m.slot2].map((slot, sIdx) => {
                 const entryId = slot.entry?.id;
                 if (!entryId) return null;
                 const rank = placementMap.get(entryId);
                 if (!rank) return null;
+
+                const slotIdx = mIdx * 2 + sIdx;
+                const cy = getSlotCenterY(0, slotIdx);
+                const onRightEdge = isRightSlot(0, slotIdx);
 
                 const badgeStyle =
                   rank === '우승'
@@ -981,11 +932,6 @@ export function BracketTreeView({
                     : rank === '8강'
                     ? 'bg-slate-600 text-white'
                     : 'bg-slate-100 text-slate-600 border border-slate-300';
-
-                const rankTitle =
-                  rank === '우승' || rank === '준우승' || rank === '4강'
-                    ? rank
-                    : `${rank} 탈락`;
 
                 return (
                   <button
@@ -999,216 +945,209 @@ export function BracketTreeView({
                     style={{
                       position: 'absolute',
                       left: `${onRightEdge ? rightBadgeX : 0}px`,
-                      top: `${y - 10}px`,
+                      top: `${44 + cy - 10}px`,
                       width: `${BADGE_COL_W - 6}px`,
                       height: '20px',
                     }}
                     className={`rounded text-[10px] font-black flex items-center justify-center transition hover:scale-105 ${badgeStyle}`}
-                    title={`${slot.entry!.name} (${rankTitle}) — 클릭하여 전체 경로 추적`}
+                    title={`${slot.entry!.name} (${rank}) — 클릭하여 전체 경로 추적`}
                   >
-                    {rank}
+                    {rank === '4강' ? '3등' : rank}
                   </button>
                 );
-              });
-            })}
+              })
+            )}
 
-            {/* Match Cards Layer (A안 슬림 1라운드 + B안 초슬림 2라운드~결승) */}
+            {/* 개별 선수 박스 레이어 (1박스 = 1명!) */}
             {rounds.map((r, rIdx) => {
-              const cardW = getRoundW(rIdx);
-              const cardH = getRoundH(rIdx);
+              const boxW = getBoxW(rIdx);
+              const boxH = getBoxH(rIdx);
               const showSubline = rIdx === 0 || cardStyle === 'uniform';
+
               return r.matches.map((m, mIdx) => {
-                const cy = getMatchCenterY(rIdx, mIdx);
-                const top = 44 + cy - cardH / 2;
-                const left = getMatchX(rIdx, mIdx);
                 const isByeMatch = m.slot1.isBye || m.slot2.isBye;
                 const canInput = !isByeMatch && Boolean(m.slot1.entry && m.slot2.entry);
-                const winnerId = m.winner?.entry?.id || null;
-                const isTrackedCard = Boolean(
+                const isTrackedMatch = Boolean(
                   activeTrackId &&
                     (m.slot1.entry?.id === activeTrackId || m.slot2.entry?.id === activeTrackId)
                 );
-                const isChampCard = Boolean(championId && winnerId === championId);
 
-                return (
-                  <div
-                    key={m.matchId}
-                    onClick={() => canInput && onSelectMatch(m)}
-                    style={{
-                      position: 'absolute',
-                      left: `${left}px`,
-                      top: `${top}px`,
-                      width: `${cardW}px`,
-                      height: `${cardH}px`,
-                    }}
-                    className={`rounded-[3px] border bg-white shadow-xs flex flex-col justify-between overflow-hidden transition ${
-                      canInput ? 'cursor-pointer hover:shadow-md' : ''
-                    } ${
-                      isTrackedCard
-                        ? 'border-rose-500 ring-2 ring-rose-200'
-                        : isChampCard
-                        ? 'border-amber-500 ring-1 ring-amber-200'
-                        : 'border-slate-300'
-                    }`}
-                  >
-                    {[
-                      { slot: m.slot1, isWin: Boolean(m.isCoChampion) || m.winner === m.slot1, score: m.score?.s1 },
-                      { slot: m.slot2, isWin: Boolean(m.isCoChampion) || m.winner === m.slot2, score: m.score?.s2 },
-                    ].map((row, idx) => {
-                      const entryId = row.slot.entry?.id || null;
-                      const isLost = Boolean(m.winner) && !row.isWin && !row.slot.isBye;
-                      const isTrackedRow = Boolean(activeTrackId && entryId === activeTrackId);
-                      const isOpponentOfTracked = Boolean(
-                        isTrackedCard && !isTrackedRow && !row.slot.isBye && row.slot.entry
-                      );
-                      const rank = entryId ? placementMap.get(entryId) : undefined;
-                      const isChampWin = rank === '우승' && row.isWin;
-                      const isRunnerUpWin = rank === '준우승' && row.isWin;
-                      const isSemiWin = rank === '4강' && row.isWin;
+                return [
+                  { slot: m.slot1, isWin: Boolean(m.isCoChampion) || m.winner === m.slot1, score: m.score?.s1 },
+                  { slot: m.slot2, isWin: Boolean(m.isCoChampion) || m.winner === m.slot2, score: m.score?.s2 },
+                ].map((row, sIdx) => {
+                  const slotIdx = mIdx * 2 + sIdx;
+                  const cy = getSlotCenterY(rIdx, slotIdx);
+                  const left = getSlotX(rIdx, slotIdx);
+                  const top = 44 + cy - boxH / 2;
 
-                      return (
+                  const entryId = row.slot.entry?.id || null;
+                  const isLost = Boolean(m.winner) && !row.isWin && !row.slot.isBye;
+                  const isTrackedRow = Boolean(activeTrackId && entryId === activeTrackId);
+                  const isOpponentOfTracked = Boolean(
+                    isTrackedMatch && !isTrackedRow && !row.slot.isBye && row.slot.entry
+                  );
+                  const rank = entryId ? placementMap.get(entryId) : undefined;
+                  const isChampWin = rank === '우승' && row.isWin;
+                  const isRunnerUpWin = rank === '준우승' && row.isWin;
+                  const isSemiWin = rank === '4강' && row.isWin;
+
+                  return (
+                    <div
+                      key={`${m.matchId}-slot-${sIdx}`}
+                      onClick={() => canInput && onSelectMatch(m)}
+                      onMouseEnter={() => entryId && setHoveredEntryId(entryId)}
+                      onMouseLeave={() => setHoveredEntryId(null)}
+                      title={
+                        row.slot.entry
+                          ? `${row.slot.entry.name} ${row.slot.entry.grade} (${row.slot.entry.club}) · ${row.slot.label}`
+                          : row.slot.label
+                      }
+                      style={{
+                        position: 'absolute',
+                        left: `${left}px`,
+                        top: `${top}px`,
+                        width: `${boxW}px`,
+                        height: `${boxH}px`,
+                      }}
+                      className={`rounded-[4px] border border-l-[3px] px-1.5 flex items-center justify-between gap-1 overflow-hidden shadow-2xs transition ${
+                        canInput ? 'cursor-pointer hover:shadow-md' : ''
+                      } ${
+                        isTrackedRow
+                          ? 'bg-pink-100 border-pink-500 border-l-pink-600 ring-1 ring-pink-300'
+                          : isOpponentOfTracked
+                          ? 'bg-purple-100/80 border-purple-400 border-l-purple-600'
+                          : isChampWin
+                          ? 'bg-amber-100/95 border-amber-400 border-l-red-600'
+                          : isRunnerUpWin
+                          ? 'bg-blue-100/90 border-blue-400 border-l-blue-600'
+                          : isSemiWin
+                          ? 'bg-emerald-100/85 border-emerald-400 border-l-emerald-600'
+                          : row.isWin
+                          ? 'bg-orange-50/95 border-orange-300 border-l-orange-500'
+                          : isLost
+                          ? 'bg-slate-100/90 border-slate-300 border-l-slate-300'
+                          : row.slot.isBye
+                          ? 'bg-slate-50/70 border-dashed border-slate-200 border-l-slate-200'
+                          : 'bg-white border-slate-300 border-l-slate-300'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
                         <div
-                          key={idx}
-                          onMouseEnter={() => entryId && setHoveredEntryId(entryId)}
-                          onMouseLeave={() => setHoveredEntryId(null)}
-                          title={
-                            row.slot.entry
-                              ? `${row.slot.entry.name} ${row.slot.entry.grade} (${row.slot.entry.club}) · ${row.slot.label}`
-                              : row.slot.label
-                          }
-                          className={`px-1.5 flex-1 flex items-center justify-between gap-1 border-l-[3px] transition ${
-                            idx === 0 ? 'border-b border-b-slate-300' : ''
-                          } ${
-                            isTrackedRow
-                              ? 'bg-pink-100 border-l-pink-600'
+                          className={`text-[11px] truncate leading-tight ${
+                            row.slot.isBye
+                              ? 'text-slate-400 italic font-semibold'
+                              : isTrackedRow
+                              ? 'text-pink-800 font-black'
                               : isOpponentOfTracked
-                              ? 'bg-purple-100/80 border-l-purple-600'
+                              ? 'text-purple-900 font-extrabold'
                               : isChampWin
-                              ? 'bg-amber-100/95 border-l-red-600'
+                              ? 'text-red-700 font-black'
                               : isRunnerUpWin
-                              ? 'bg-blue-100/90 border-l-blue-600'
+                              ? 'text-blue-800 font-black'
                               : isSemiWin
-                              ? 'bg-emerald-100/85 border-l-emerald-600'
+                              ? 'text-emerald-800 font-black'
                               : row.isWin
-                              ? 'bg-orange-50/95 border-l-orange-500'
+                              ? 'text-orange-800 font-black'
                               : isLost
-                              ? 'bg-slate-200/75 border-l-transparent'
-                              : row.slot.isBye
-                              ? 'bg-slate-50 border-l-transparent'
-                              : 'bg-white border-l-transparent'
+                              ? 'text-slate-700 font-bold'
+                              : row.slot.entry
+                              ? 'text-slate-900 font-black'
+                              : 'text-slate-400 font-bold'
                           }`}
                         >
-                          <div className="min-w-0 flex-1">
-                            <div
-                              className={`text-[11px] truncate leading-tight ${
-                                row.slot.isBye
-                                  ? 'text-slate-400 italic font-semibold'
-                                  : isTrackedRow
-                                  ? 'text-pink-800 font-black'
-                                  : isOpponentOfTracked
-                                  ? 'text-purple-900 font-extrabold'
-                                  : isChampWin
-                                  ? 'text-red-700 font-black'
-                                  : isRunnerUpWin
-                                  ? 'text-blue-800 font-black'
-                                  : isSemiWin
-                                  ? 'text-emerald-800 font-black'
-                                  : row.isWin
-                                  ? 'text-orange-800 font-black'
-                                  : isLost
-                                  ? 'text-slate-700 font-bold'
-                                  : row.slot.entry
-                                  ? 'text-slate-900 font-black'
-                                  : 'text-slate-400 font-bold'
-                              }`}
-                            >
-                              {row.slot.isBye
-                                ? 'BYE'
-                                : row.slot.entry
-                                ? `${isChampWin ? '👑' : isOpponentOfTracked ? '⚔️' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
-                                : row.slot.label}
-                            </div>
-                            {/* B안(초슬림): 1라운드만 표시 / A안(동호회 포함): 모든 라운드 표시 */}
-                            {showSubline && row.slot.entry && eventType === 'singles' && (
-                              <div
-                                className={`text-[9.5px] font-semibold truncate leading-tight ${
-                                  isOpponentOfTracked
-                                    ? 'text-purple-600'
-                                    : isLost
-                                    ? 'text-slate-600'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {row.slot.entry.club}
-                              </div>
-                            )}
-                            {showSubline &&
-                              row.slot.entry &&
-                              eventType === 'team' &&
-                              row.slot.entry.roster &&
-                              row.slot.entry.roster.length > 0 && (
-                                <div
-                                  className={`text-[9.5px] font-semibold truncate leading-tight ${
-                                    isOpponentOfTracked
-                                      ? 'text-purple-600'
-                                      : isLost
-                                      ? 'text-slate-600'
-                                      : 'text-slate-500'
-                                  }`}
-                                  title={row.slot.entry.roster
-                                    .map((r) => `${r.name}${r.grade ? `(${r.grade})` : ''}`)
-                                    .join(' · ')}
-                                >
-                                  {row.slot.entry.roster
-                                    .map((r) => {
-                                      const g = r.grade
-                                        ? r.grade
-                                            .replace('선수부', 'S')
-                                            .replace('희망부', '희')
-                                            .replace('부', '')
-                                        : '';
-                                      return `${r.name}${g}`;
-                                    })
-                                    .join('·')}
-                                </div>
-                              )}
-                          </div>
-                          <span
-                            className={`text-[11px] font-black shrink-0 min-w-[14px] text-right ${
-                              isTrackedRow
-                                ? 'text-pink-700'
-                                : isOpponentOfTracked
-                                ? 'text-purple-700'
-                                : isChampWin
-                                ? 'text-red-700'
-                                : isRunnerUpWin
-                                ? 'text-blue-700'
-                                : isSemiWin
-                                ? 'text-emerald-700'
-                                : row.isWin
-                                ? 'text-orange-700'
-                                : isLost
-                                ? 'text-slate-600'
-                                : 'text-slate-400'
-                            }`}
-                          >
-                            {m.isCoChampion
-                              ? '공동'
-                              : row.score !== undefined
-                              ? row.score
-                              : isByeMatch && row.isWin
-                              ? '승'
-                              : ''}
-                          </span>
+                          {row.slot.isBye
+                            ? 'BYE'
+                            : row.slot.entry
+                            ? `${isChampWin ? '👑' : isOpponentOfTracked ? '⚔️' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
+                            : row.slot.label}
                         </div>
-                      );
-                    })}
-                  </div>
-                );
+                        {showSubline && row.slot.entry && eventType === 'singles' && (
+                          <div className="text-[9.5px] font-semibold text-slate-500 truncate leading-tight">
+                            {row.slot.entry.club}
+                          </div>
+                        )}
+                        {showSubline &&
+                          row.slot.entry &&
+                          eventType === 'team' &&
+                          row.slot.entry.roster &&
+                          row.slot.entry.roster.length > 0 && (
+                            <div className="text-[9.5px] font-semibold text-slate-500 truncate leading-tight">
+                              {row.slot.entry.roster
+                                .map((rm) => {
+                                  const g = rm.grade
+                                    ? rm.grade
+                                        .replace('선수부', 'S')
+                                        .replace('희망부', '희')
+                                        .replace('부', '')
+                                    : '';
+                                  return `${rm.name}${g}`;
+                                })
+                                .join('·')}
+                            </div>
+                          )}
+                      </div>
+                      <span
+                        className={`text-[11px] font-black shrink-0 min-w-[14px] text-right ${
+                          isTrackedRow
+                            ? 'text-pink-700'
+                            : isChampWin
+                            ? 'text-red-700'
+                            : isRunnerUpWin
+                            ? 'text-blue-700'
+                            : isSemiWin
+                            ? 'text-emerald-700'
+                            : row.isWin
+                            ? 'text-orange-700'
+                            : isLost
+                            ? 'text-slate-600'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {m.isCoChampion
+                          ? '공동'
+                          : row.score !== undefined
+                          ? row.score
+                          : isByeMatch && row.isWin
+                          ? '승'
+                          : ''}
+                      </span>
+                    </div>
+                  );
+                });
               });
             })}
 
-            {/* 최종 입상 박스 (우승 / 준우승 / 공동 3등 · 공동우승 지원!) */}
+            {/* 좌우 대칭 중앙 결승 클릭 배지 (결승 점수 입력/공동우승 원터치) */}
+            {isSplit && finalMatch && Boolean(finalMatch.slot1.entry && finalMatch.slot2.entry) && (
+              <button
+                type="button"
+                onClick={() => onSelectMatch(finalMatch)}
+                style={{
+                  position: 'absolute',
+                  left: `${centerAxisX - 24}px`,
+                  top: `${44 + finalY - 12}px`,
+                  width: '48px',
+                  height: '24px',
+                }}
+                className={`rounded-full text-[10px] font-black border shadow-sm flex items-center justify-center transition hover:scale-105 ${
+                  finalMatch.isCoChampion
+                    ? 'bg-red-600 text-white border-red-700'
+                    : finalMatch.score
+                    ? 'bg-white text-slate-900 border-amber-500'
+                    : 'bg-amber-400 text-slate-950 border-amber-500'
+                }`}
+                title="결승 점수 입력 / 공동우승 처리"
+              >
+                {finalMatch.isCoChampion
+                  ? '공동'
+                  : finalMatch.score
+                  ? `${finalMatch.score.s1}:${finalMatch.score.s2}`
+                  : '결승'}
+              </button>
+            )}
+
+            {/* 최종 입상 박스 (우승 / 준우승 / 공동 3등 · 공동우승 지원) */}
             <div
               style={{
                 position: 'absolute',
@@ -1225,7 +1164,6 @@ export function BracketTreeView({
             >
               {podium.champion || podium.semis.length > 0 ? (
                 <div className="space-y-1 text-[11px] leading-tight">
-                  {/* 우승 / 공동우승 */}
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black shrink-0">
                       {podium.coChampions?.length === 2 ? '🏆 공동우승' : '🏆 우승'}
@@ -1239,7 +1177,6 @@ export function BracketTreeView({
                     </span>
                   </div>
 
-                  {/* 준우승 (단독 우승 시에만 표시) */}
                   {!(podium.coChampions?.length === 2) && (
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-black shrink-0">
@@ -1253,7 +1190,6 @@ export function BracketTreeView({
                     </div>
                   )}
 
-                  {/* 공동 3등 (4강 진출 2명) */}
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black shrink-0">
                       🥉 공동 3등
