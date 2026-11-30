@@ -56,6 +56,7 @@ import {
 import { BracketRoundCards } from '../../components/tournament/BracketRoundCards';
 import { GroupLeagueCard, GroupLeagueCompactRow } from '../../components/tournament/GroupLeagueCard';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
+import { TieBreakModal, type TieBreakModalTarget } from '../../components/tournament/TieBreakModal';
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { AiScoresheetModal } from '../../components/tournament/AiScoresheetModal';
@@ -384,6 +385,11 @@ export function TournamentBoard() {
 
   // 스코어 입력 모달 상태
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
+  const [tieBreakModal, setTieBreakModal] = useState<TieBreakModalTarget | null>(null);
+  // 종목별 예선 완전 동률 수동 순위 확정 (divId -> groupNo -> entryId -> rank)
+  const [manualRanksByDiv, setManualRanksByDiv] = useState<
+    Record<string, Record<number, Record<string, number>>>
+  >({});
 
   const stats = useMemo(() => {
     let singlesPlayers = 0;
@@ -528,10 +534,40 @@ export function TournamentBoard() {
     return { completedGroups, totalGroups: currentDiv.groups.length };
   }, [currentDiv, curGroupScores]);
 
-  // 본선 토너먼트 실시간 자동 생성
+  const curManualRanks = manualRanksByDiv[currentDiv.id] || {};
+
+  // 예선 완전 동률 시 수동 순위 확정 (진행자 모드 전용 · 본선 대진표에 즉시 반영)
+  const handleSelectManualRank = (groupNo: number, entryId: string, rank: number | null) => {
+    if (!isHost) {
+      setPinModalOpen(true);
+      return;
+    }
+    setManualRanksByDiv((prev) => {
+      const divMap = { ...(prev[currentDiv.id] || {}) };
+      const gMap = { ...(divMap[groupNo] || {}) };
+      if (rank === null) {
+        delete gMap[entryId];
+      } else {
+        for (const [eid, rk] of Object.entries(gMap)) {
+          if (eid !== entryId && rk === rank) delete gMap[eid];
+        }
+        gMap[entryId] = rank;
+      }
+      divMap[groupNo] = gMap;
+      return { ...prev, [currentDiv.id]: divMap };
+    });
+    setSyncFlashMsg(
+      rank === null
+        ? '↩️ 수동 순위 확정을 해제했습니다.'
+        : `✅ ${groupNo}조 순위를 ${rank}위로 확정했습니다. 본선 대진표에 즉시 반영됩니다.`
+    );
+    setTimeout(() => setSyncFlashMsg(null), 2600);
+  };
+
+  // 본선 토너먼트 실시간 자동 생성 (완전 동률 수동 확정 순위 포함)
   const mainBracket = useMemo(() => {
-    return buildMainBracket(currentDiv, curGroupScores, curBracketScores);
-  }, [currentDiv, curGroupScores, curBracketScores]);
+    return buildMainBracket(currentDiv, curGroupScores, curBracketScores, curManualRanks);
+  }, [currentDiv, curGroupScores, curBracketScores, curManualRanks]);
 
   const handleCategoryChange = (cat: 'singles_m' | 'singles_f' | 'team') => {
     setCatFilter(cat);
@@ -1085,6 +1121,7 @@ export function TournamentBoard() {
                     group={group}
                     eventType={currentDiv.eventType}
                     scores={curGroupScores}
+                    manualRanks={curManualRanks[group.groupNo]}
                     isHighlighted={highlightedGroupNo === group.groupNo}
                     isExpanded={Boolean(expandedGroups[group.groupNo])}
                     onToggleExpand={() =>
@@ -1094,6 +1131,7 @@ export function TournamentBoard() {
                       }))
                     }
                     onOpenScoreModal={requestScoreModal}
+                    onOpenTieBreak={setTieBreakModal}
                   />
                 ))}
               </div>
@@ -1105,8 +1143,10 @@ export function TournamentBoard() {
                     group={group}
                     eventType={currentDiv.eventType}
                     scores={curGroupScores}
+                    manualRanks={curManualRanks[group.groupNo]}
                     isHighlighted={highlightedGroupNo === group.groupNo}
                     onOpenScoreModal={requestScoreModal}
+                    onOpenTieBreak={setTieBreakModal}
                   />
                 ))}
               </div>
@@ -1209,6 +1249,14 @@ export function TournamentBoard() {
         onClose={() => setScoreModal(null)}
         onApply={applyScore}
         onDeleteScore={deleteCurrentModalScore}
+      />
+
+      {/* 공용 동률 판정 근거 & 완전 동률 수동 순위 확정 모달 */}
+      <TieBreakModal
+        target={tieBreakModal}
+        canEditManualRank={isHost}
+        onSelectManualRank={handleSelectManualRank}
+        onClose={() => setTieBreakModal(null)}
       />
 
       {/* 공용 통합 통계 대시보드 & 4시트 엑셀(.xlsx) & DB 마감 정산 모달 */}

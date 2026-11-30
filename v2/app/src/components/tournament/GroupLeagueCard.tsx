@@ -317,15 +317,21 @@ export function GroupLeagueCompactRow({
                     {hasRank && (
                       <span
                         className={`text-[10px] font-black px-1 rounded shrink-0 leading-4 ${
-                          st.rank === 1
+                          st.isTie && !st.isManualRank
+                            ? 'bg-rose-100 text-rose-700 border border-rose-300'
+                            : st.rank === 1
                             ? 'bg-amber-400 text-slate-950'
                             : st.rank === 2
                             ? 'bg-blue-600 text-white'
                             : 'bg-slate-200 text-slate-600'
                         }`}
                       >
-                        <span className="sm:hidden">{st.rank}</span>
-                        <span className="hidden sm:inline">{st.rank}위</span>
+                        <span className="sm:hidden">
+                          {st.isTie && !st.isManualRank ? `공${st.rank}` : st.rank}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {st.isTie && !st.isManualRank ? `공동${st.rank}` : `${st.rank}위`}
+                        </span>
                       </span>
                     )}
                     <span className="text-[12px] sm:text-[13px] font-black text-slate-900 truncate">

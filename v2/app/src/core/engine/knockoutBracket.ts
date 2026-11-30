@@ -51,7 +51,8 @@ export function generateStandardSeedPositions(B: number): number[] {
 export function buildMainBracket(
   division: RawDivision,
   groupScores: Record<string, GroupMatchScore>,
-  bracketScores: Record<string, GroupMatchScore>
+  bracketScores: Record<string, GroupMatchScore>,
+  manualRanksByGroup?: Record<number, Record<string, number>>
 ): {
   bracketSize: number;
   rounds: BracketRound[];
@@ -68,7 +69,12 @@ export function buildMainBracket(
   const runners2ByGroup = new Map<number, BracketSlot>();
 
   division.groups.forEach((g) => {
-    const { standings, isComplete } = computeGroupStandings(g, groupScores);
+    const { standings, isComplete } = computeGroupStandings(
+      g,
+      groupScores,
+      2,
+      manualRanksByGroup?.[g.groupNo]
+    );
     const first = isComplete && standings[0] ? standings[0].entry : null;
     const second = isComplete && standings[1] ? standings[1].entry : null;
     winners1.push({
