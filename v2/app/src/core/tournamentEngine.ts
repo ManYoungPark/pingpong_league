@@ -243,25 +243,39 @@ export function buildMainBracket(
   const half = Math.ceil(runners2.length / 2);
   const rotatedRunners = [...runners2.slice(half), ...runners2.slice(0, half)];
 
-  // 1라운드 매치 (B / 2 경기)에 1위 시드 배치 + BYE는 1위에게 우선 부여!
+  // 1라운드 매치 (B / 2 경기)에 BYE를 상·하단 브래킷에 균등 분산 배치 (BYE vs BYE 절대 발생 금지!)
+  // 그리고 조 1위 시드에게 BYE를 우선 배정!
   const r1MatchCount = B / 2;
   const byeCount = B - qualifiersCount;
   const slots: BracketSlot[] = new Array(B).fill(null);
 
-  // 짝수 인덱스(각 매치의 상단)에 1위 배치, 홀수 인덱스(하단)에 BYE 또는 2위 배치
+  const byeMatchFlags: boolean[] = Array.from({ length: r1MatchCount }, (_, m) => {
+    return Math.floor(((m + 1) * byeCount) / r1MatchCount) > Math.floor((m * byeCount) / r1MatchCount);
+  });
+
+  // BYE 매치 목록과 일반 매치 목록 분리 -> 1위 시드를 BYE 매치에 우선 배치
+  const byeMatchIndices: number[] = [];
+  const normalMatchIndices: number[] = [];
+  byeMatchFlags.forEach((isBye, m) => {
+    if (isBye) byeMatchIndices.push(m);
+    else normalMatchIndices.push(m);
+  });
+
+  const orderedMatchesForSeeds = [...byeMatchIndices, ...normalMatchIndices];
+  let wIdx = 0;
   let rIdx = 0;
-  for (let m = 0; m < r1MatchCount; m++) {
-    const w = winners1[m] || null;
-    if (w) {
-      slots[m * 2] = w;
-      if (m < byeCount) {
-        slots[m * 2 + 1] = { label: 'BYE', isBye: true, entry: null };
-      } else {
-        slots[m * 2 + 1] = rotatedRunners[rIdx++] || { label: 'BYE', isBye: true, entry: null };
-      }
+
+  for (const m of orderedMatchesForSeeds) {
+    const isByeMatch = byeMatchFlags[m];
+    const seed = wIdx < winners1.length ? winners1[wIdx++] : null;
+    if (isByeMatch) {
+      // BYE 매치: 1위 시드 우선, 1위가 모두 소진되었으면 2위 배치 (항상 1명 vs BYE)
+      const player = seed || rotatedRunners[rIdx++];
+      slots[m * 2] = player || { label: 'BYE', isBye: true, entry: null };
+      slots[m * 2 + 1] = { label: 'BYE', isBye: true, entry: null };
     } else {
-      // 남은 매치(조 개수가 B/2보다 적을 때)에 남은 2위들 배치
-      slots[m * 2] = rotatedRunners[rIdx++] || { label: 'BYE', isBye: true, entry: null };
+      // 일반 매치: 1위 시드가 남았으면 1위 vs 2위, 아니면 2위 vs 2위
+      slots[m * 2] = seed || rotatedRunners[rIdx++] || { label: 'BYE', isBye: true, entry: null };
       slots[m * 2 + 1] = rotatedRunners[rIdx++] || { label: 'BYE', isBye: true, entry: null };
     }
   }
@@ -328,4 +342,49 @@ export function buildMainBracket(
     rounds,
     champion: finalMatch?.winner || null,
   };
+}
+
+const RANDOM_SCORES: GroupMatchScore[] = [
+  { s1: 3, s2: 0 },
+  { s1: 3, s2: 1 },
+  { s1: 3, s2: 2 },
+  { s1: 0, s2: 3 },
+  { s1: 1, s2: 3 },
+  { s1: 2, s2: 3 },
+];
+
+function pickRandomScore(): GroupMatchScore {
+  return RANDOM_SCORES[Math.floor(Math.random() * RANDOM_SCORES.length)];
+}
+
+export function simulateRandomGroupScores(division: RawDivision): Record<string, GroupMatchScore> {
+  const scores: Record<string, GroupMatchScore> = {};
+  division.groups.forEach((g) => {
+    getGroupMatchPairs(g).forEach((p) => {
+      scores[p.matchKey] = pickRandomScore();
+    });
+  });
+  return scores;
+}
+
+export function simulateRandomBracketScores(
+  division: RawDivision,
+  groupScores: Record<string, GroupMatchScore>
+): Record<string, GroupMatchScore> {
+  const bracketScores: Record<string, GroupMatchScore> = {};
+  // 라운드별로 순차 계산하면서 결승 우승자까지 전체 랜덤 채우기
+  const initial = buildMainBracket(division, groupScores, bracketScores);
+  const totalRounds = initial.rounds.length;
+
+  for (let r = 0; r < totalRounds; r++) {
+    const snap = buildMainBracket(division, groupScores, bracketScores);
+    const round = snap.rounds[r];
+    if (!round) continue;
+    for (const m of round.matches) {
+      if (!m.slot1.isBye && !m.slot2.isBye && m.slot1.entry && m.slot2.entry) {
+        bracketScores[m.matchId] = pickRandomScore();
+      }
+    }
+  }
+  return bracketScores;
 }

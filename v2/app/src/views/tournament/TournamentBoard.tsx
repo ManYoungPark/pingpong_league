@@ -12,6 +12,7 @@ import {
   Upload,
   GitBranch,
   LayoutGrid,
+  Dices,
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
 import { parseTournamentExcel } from '../../core/excelParser';
@@ -19,6 +20,8 @@ import {
   buildMainBracket,
   computeGroupStandings,
   getGroupMatchPairs,
+  simulateRandomBracketScores,
+  simulateRandomGroupScores,
   type DaejeonTournamentDataset,
   type GroupMatchScore,
   type RawDivision,
@@ -273,24 +276,23 @@ export function TournamentBoard() {
     setScoreModal(null);
   };
 
-  // 데모용: 현재 부문 예선 전 경기 현실적 자동 채우기 (본선 32강/16강 자동 진출 즉시 확인!)
+  // 데모용: 현재 부문 예선 전 경기 랜덤 자동 채우기 (본선 자동 진출 즉시 확인!)
   const simulateAllGroups = () => {
-    const sampleScores: GroupMatchScore[] = [
-      { s1: 3, s2: 0 },
-      { s1: 3, s2: 1 },
-      { s1: 3, s2: 2 },
-      { s1: 1, s2: 3 },
-      { s1: 2, s2: 3 },
-      { s1: 0, s2: 3 },
-    ];
-    const next: Record<string, GroupMatchScore> = {};
-    currentDiv.groups.forEach((g, gi) => {
-      const pairs = getGroupMatchPairs(g);
-      pairs.forEach((p, pi) => {
-        next[p.matchKey] = sampleScores[(gi * 3 + pi) % sampleScores.length];
-      });
-    });
+    const next = simulateRandomGroupScores(currentDiv);
     setGroupScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: next }));
+    setBracketScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: {} }));
+  };
+
+  // 데모용: 예선 미완료 시 예선까지 포함해 본선 결승 우승자까지 한 번에 랜덤 시뮬레이션!
+  const simulateFullBracket = () => {
+    const baseGroupScores =
+      groupProgress.completedGroups < groupProgress.totalGroups
+        ? simulateRandomGroupScores(currentDiv)
+        : curGroupScores;
+    const nextBracket = simulateRandomBracketScores(currentDiv, baseGroupScores);
+    setGroupScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: baseGroupScores }));
+    setBracketScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: nextBracket }));
+    setStageTab('bracket');
   };
 
   const resetDivisionScores = () => {
@@ -462,19 +464,30 @@ export function TournamentBoard() {
               }}
               className="flex-1 min-w-[240px] h-11 px-3 rounded-xl border-2 border-blue-200 bg-blue-50/40 text-sm md:text-base font-black text-slate-900 outline-none focus:border-blue-600"
             >
-              {divisionsInCat.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title} — {d.groups.length}개 조
-                </option>
-              ))}
+              {divisionsInCat.map((d) => {
+                let b = 2;
+                while (b < d.groups.length * 2) b *= 2;
+                return (
+                  <option key={d.id} value={d.id}>
+                    {d.title} — {d.groups.length}조 · 본선 {b}강
+                  </option>
+                );
+              })}
             </select>
 
             <button
               onClick={simulateAllGroups}
               className="h-11 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs md:text-sm font-black inline-flex items-center gap-1.5"
-              title="테스트용: 현재 부문 예선 점수를 자동 입력해 본선 진출을 즉시 확인합니다"
+              title="테스트용: 현재 부문 예선 점수를 랜덤 입력해 본선 진출을 즉시 확인합니다"
             >
               <Zap className="w-4 h-4" /> 예선 자동 채우기
+            </button>
+            <button
+              onClick={simulateFullBracket}
+              className="h-11 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5"
+              title="테스트용: 예선부터 본선 결승 우승자까지 랜덤 점수로 한 번에 채웁니다"
+            >
+              <Dices className="w-4 h-4" /> 본선 랜덤 완성
             </button>
             <button
               onClick={resetDivisionScores}
@@ -735,6 +748,7 @@ export function TournamentBoard() {
                 rounds={mainBracket.rounds}
                 champion={mainBracket.champion}
                 eventType={currentDiv.eventType}
+                onSimulateBracket={simulateFullBracket}
                 onSelectMatch={(m) =>
                   setScoreModal({
                     kind: 'bracket',

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Trophy, ZoomIn, ZoomOut } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Trophy, ZoomIn, ZoomOut, Dices } from 'lucide-react';
 import type { BracketMatch, BracketSlot } from '../../core/tournamentEngine';
 
 interface BracketRound {
@@ -12,6 +12,7 @@ interface BracketTreeViewProps {
   champion?: BracketSlot | null;
   eventType: 'singles' | 'team';
   onSelectMatch: (m: BracketMatch) => void;
+  onSimulateBracket?: () => void;
 }
 
 const CARD_W = 216;
@@ -24,8 +25,16 @@ export function BracketTreeView({
   champion,
   eventType,
   onSelectMatch,
+  onSimulateBracket,
 }: BracketTreeViewProps) {
-  const [zoom, setZoom] = useState<number>(rounds[0]?.matches.length >= 32 ? 0.85 : 1);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const r1Count = rounds[0]?.matches.length || 0;
+  const defaultZoom = r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
+  const [zoom, setZoom] = useState<number>(defaultZoom);
+
+  useEffect(() => {
+    setZoom(r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1);
+  }, [r1Count]);
 
   if (!rounds.length) return null;
 
@@ -42,36 +51,76 @@ export function BracketTreeView({
   const finalCenterY = getMatchCenterY(finalRoundIdx, 0);
   const champX = getColX(rounds.length);
 
+  const scrollToRound = (colIdx: number, centerVertical = false) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const targetLeft = Math.max(0, getColX(colIdx) * zoom - 24);
+    const targetTop = centerVertical
+      ? Math.max(0, (44 + finalCenterY) * zoom - el.clientHeight / 2)
+      : el.scrollTop;
+    el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+  };
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       {/* Toolbar */}
       <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-extrabold text-slate-600">
-          🌳 전체 트리 대진표 · 경기 박스를 클릭하면 원터치로 점수를 입력할 수 있습니다
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-extrabold text-slate-600 mr-1">빠른 이동:</span>
+          {rounds.map((r, idx) => (
+            <button
+              key={`jump-${r.roundName}`}
+              onClick={() => scrollToRound(idx, idx >= rounds.length - 2)}
+              className="h-7 px-2.5 rounded-full bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-black text-slate-700 transition"
+            >
+              {r.roundName}
+            </button>
+          ))}
+          <button
+            onClick={() => scrollToRound(rounds.length, true)}
+            className="h-7 px-2.5 rounded-full bg-amber-100 border border-amber-300 hover:bg-amber-200 text-[11px] font-black text-amber-900 transition"
+          >
+            🏆 우승
+          </button>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setZoom((z) => Math.max(0.65, +(z - 0.1).toFixed(2)))}
-            className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
-            title="축소"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-xs font-black text-slate-700 w-11 text-center">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            onClick={() => setZoom((z) => Math.min(1.15, +(z + 0.1).toFixed(2)))}
-            className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
-            title="확대"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
+
+        <div className="flex items-center gap-2">
+          {onSimulateBracket && (
+            <button
+              onClick={() => {
+                onSimulateBracket();
+                setTimeout(() => scrollToRound(Math.max(0, rounds.length - 2), true), 120);
+              }}
+              className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1 shadow-sm transition"
+              title="본선 전체를 랜덤 점수로 우승자까지 한 번에 시뮬레이션합니다"
+            >
+              <Dices className="w-3.5 h-3.5" /> 본선 랜덤 완성
+            </button>
+          )}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+              className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
+              title="축소"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-xs font-black text-slate-700 w-10 text-center">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              onClick={() => setZoom((z) => Math.min(1.15, +(z + 0.1).toFixed(2)))}
+              className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
+              title="확대"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Scrollable Bracket Canvas */}
-      <div className="overflow-x-auto overflow-y-auto max-h-[75vh] p-4 bg-slate-50/40">
+      <div ref={scrollRef} className="overflow-x-auto overflow-y-auto max-h-[75vh] p-4 bg-slate-50/40">
         <div
           style={{
             width: `${totalWidth * zoom}px`,
