@@ -314,23 +314,23 @@ export function GroupLeagueCompactRow({
 
       {/* 클릭 시 펼쳐지는 상세 경기 점수 & 순위 영역 */}
       {isExpanded && (
-        <div className="px-3 pb-3 pt-1 border-t border-dashed border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-slate-50/70">
-          {/* 왼쪽: 상세 순위표 (부수·동호회/로스터·득실) */}
-          <div className="space-y-1">
+        <div className="px-3 pb-3 pt-2 border-t border-dashed border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-slate-50/70">
+          {/* 왼쪽: 상세 순위표 (부수·동호회/로스터·득실) — 우측 경기 행과 높이(h-10) 100% 일치 */}
+          <div className="space-y-1.5">
             <div className="text-[11px] font-black text-slate-500 px-1">조별 상세 순위</div>
             {standings.map((st) => (
               <div
                 key={st.entry.id}
-                className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                className={`h-10 px-3 rounded-lg border flex items-center justify-between gap-2 text-xs ${
                   st.qualified
                     ? 'bg-blue-50/80 border-blue-200'
                     : 'bg-white border-slate-200'
                 }`}
               >
-                <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+                <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
                   {st.rank !== null && (
                     <span
-                      className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
+                      className={`text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 ${
                         st.rank === 1
                           ? 'bg-amber-400 text-slate-950'
                           : st.rank === 2
@@ -341,11 +341,11 @@ export function GroupLeagueCompactRow({
                       {st.rank}위
                     </span>
                   )}
-                  <span className="font-black text-slate-900">{st.entry.name}</span>
+                  <span className="font-black text-slate-900 shrink-0">{st.entry.name}</span>
                   {st.entry.grade && (
-                    <span className="text-[11px] font-bold text-blue-600">{st.entry.grade}</span>
+                    <span className="text-[11px] font-bold text-blue-600 shrink-0">{st.entry.grade}</span>
                   )}
-                  <span className="text-[11px] font-semibold text-slate-500">
+                  <span className="text-[11px] font-semibold text-slate-500 truncate">
                     {eventType === 'singles'
                       ? st.entry.club
                       : st.entry.roster?.length
@@ -369,8 +369,8 @@ export function GroupLeagueCompactRow({
             ))}
           </div>
 
-          {/* 오른쪽: 경기별 상세 스코어 & 점수 입력 */}
-          <div className="space-y-1">
+          {/* 오른쪽: 경기별 상세 스코어 & 점수 입력 — 좌측 순위 행과 높이(h-10) 100% 일치 */}
+          <div className="space-y-1.5">
             <div className="text-[11px] font-black text-slate-500 px-1">경기별 스코어 (클릭하여 입력/수정)</div>
             {pairs.map((p, idx) => {
               const sc = scores[p.matchKey];
@@ -387,7 +387,7 @@ export function GroupLeagueCompactRow({
                       p2Label: p.e2.name,
                     })
                   }
-                  className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-bold grid grid-cols-[1fr_auto_1fr] items-center gap-2 transition ${
+                  className={`w-full h-10 px-3 rounded-lg border text-xs font-bold grid grid-cols-[1fr_auto_1fr] items-center gap-2 transition ${
                     sc
                       ? 'bg-white border-emerald-200 hover:border-emerald-400'
                       : 'bg-white border-slate-200 hover:border-blue-400 hover:bg-blue-50/40'
@@ -401,8 +401,8 @@ export function GroupLeagueCompactRow({
                     {p.e1.name}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded font-black text-center min-w-[54px] shrink-0 ${
-                      sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                    className={`px-2.5 py-1 rounded font-black text-center min-w-[64px] shrink-0 ${
+                      sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
                     }`}
                   >
                     {sc ? `${sc.s1} : ${sc.s2}` : '점수 입력'}

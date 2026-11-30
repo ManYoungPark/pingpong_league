@@ -336,9 +336,15 @@ export function TournamentBoard() {
     }
   };
 
+  const pendingScoreTargetRef = useRef<ScoreModalTarget | null>(null);
+
   const requestScoreModal = (target: ScoreModalTarget) => {
     if (!isHost) {
-      setSyncFlashMsg('🔒 관전 모드입니다. 점수 입력은 상단 [관전 전용]을 눌러 진행자(PIN) 전환 후 가능합니다.');
+      pendingScoreTargetRef.current = target;
+      setPinInput('');
+      setPinError('');
+      setPinModalOpen(true);
+      setSyncFlashMsg('🔒 진행자 PIN(1111) 인증 후 바로 점수를 입력할 수 있습니다.');
       setTimeout(() => setSyncFlashMsg(null), 2800);
       return;
     }
@@ -357,6 +363,10 @@ export function TournamentBoard() {
       setPinModalOpen(false);
       setPinInput('');
       setPinError('');
+      if (pendingScoreTargetRef.current) {
+        setScoreModal(pendingScoreTargetRef.current);
+        pendingScoreTargetRef.current = null;
+      }
     } else {
       setPinError('PIN 번호가 일치하지 않습니다. (기본 테스트 PIN: 1111)');
     }
@@ -1302,6 +1312,12 @@ export function TournamentBoard() {
               진행자 모드 켜기
             </button>
           </form>
+        </div>
+      )}
+      {/* 하단 플로팅 토스트 (스크롤 위치와 무관하게 실시간 알림 항상 표시) */}
+      {syncFlashMsg && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900/95 text-white text-xs sm:text-sm font-black shadow-2xl border border-slate-700 whitespace-nowrap max-w-[92vw] truncate">
+          {syncFlashMsg}
         </div>
       )}
     </div>
