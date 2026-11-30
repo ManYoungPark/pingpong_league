@@ -291,8 +291,8 @@ export function BracketTreeView({
             <span className="w-4 h-1 rounded-full bg-blue-600 inline-block" /> 승자(진출)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block" />
-            <span className="text-slate-600">탈락</span>
+            <span className="w-3 h-3 rounded bg-slate-200 border border-slate-400 inline-block" />
+            <span className="text-slate-700">탈락</span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-rose-600">
             <span className="w-4 h-1 rounded-full bg-rose-600 inline-block" /> 선택 선수 경로
@@ -601,7 +601,7 @@ export function BracketTreeView({
                               : row.isWin
                               ? 'bg-blue-50/90'
                               : isLost
-                              ? 'bg-slate-100'
+                              ? 'bg-slate-200/75'
                               : ''
                           }`}
                         >
@@ -619,7 +619,7 @@ export function BracketTreeView({
                                   : row.isWin
                                   ? 'text-blue-800 font-black'
                                   : isLost
-                                  ? 'text-slate-600 font-bold'
+                                  ? 'text-slate-700 font-bold'
                                   : row.slot.entry
                                   ? 'text-slate-900 font-black'
                                   : 'text-slate-400 font-bold'
@@ -637,7 +637,7 @@ export function BracketTreeView({
                                   isOpponentOfTracked
                                     ? 'text-purple-600'
                                     : isLost
-                                    ? 'text-slate-500'
+                                    ? 'text-slate-600'
                                     : 'text-slate-500'
                                 }`}
                               >
@@ -656,7 +656,7 @@ export function BracketTreeView({
                                 : row.isWin
                                 ? 'text-blue-700'
                                 : isLost
-                                ? 'text-slate-500'
+                                ? 'text-slate-600'
                                 : 'text-slate-400'
                             }`}
                           >
