@@ -35,6 +35,9 @@ const CARD_W = 216;
 const CARD_H = 74;
 const UNIT_H = 92; // Round 0 vertical pitch per match
 const CONN_W = 34;
+const BADGE_COL_W = 60; // 좌측 입상 배지(우승/준우승/4강/8강) 전용 여백
+
+type PlacementRank = '우승' | '준우승' | '4강' | '8강';
 
 export function BracketTreeView({
   rounds,
@@ -155,12 +158,64 @@ export function BracketTreeView({
     return set;
   }, [activeTrackId, playerMap, rounds]);
 
+  // 최종 입상(우승 / 준우승 / 4강 / 8강) 자동 집계
+  const { placementMap, podium } = useMemo(() => {
+    const map = new Map<string, PlacementRank>();
+    const pod: {
+      champion: RawEntry | null;
+      runnerUp: RawEntry | null;
+      semis: RawEntry[];
+      quarters: RawEntry[];
+    } = { champion: null, runnerUp: null, semis: [], quarters: [] };
+
+    const L = rounds.length;
+    if (L === 0) return { placementMap: map, podium: pod };
+
+    // 결승 -> 우승 / 준우승
+    const finalMatch = rounds[L - 1]?.matches[0];
+    if (finalMatch?.winner?.entry) {
+      pod.champion = finalMatch.winner.entry;
+      map.set(finalMatch.winner.entry.id, '우승');
+      const loser = finalMatch.winner === finalMatch.slot1 ? finalMatch.slot2 : finalMatch.slot1;
+      if (loser?.entry) {
+        pod.runnerUp = loser.entry;
+        map.set(loser.entry.id, '준우승');
+      }
+    }
+
+    // 4강 탈락자 -> 4강 (공동 3위)
+    if (L >= 2) {
+      rounds[L - 2].matches.forEach((m) => {
+        if (!m.winner) return;
+        const loser = m.winner === m.slot1 ? m.slot2 : m.slot1;
+        if (loser?.entry && !map.has(loser.entry.id)) {
+          pod.semis.push(loser.entry);
+          map.set(loser.entry.id, '4강');
+        }
+      });
+    }
+
+    // 8강 탈락자 -> 8강
+    if (L >= 3) {
+      rounds[L - 3].matches.forEach((m) => {
+        if (!m.winner) return;
+        const loser = m.winner === m.slot1 ? m.slot2 : m.slot1;
+        if (loser?.entry && !map.has(loser.entry.id)) {
+          pod.quarters.push(loser.entry);
+          map.set(loser.entry.id, '8강');
+        }
+      });
+    }
+
+    return { placementMap: map, podium: pod };
+  }, [rounds]);
+
   if (!rounds.length) return null;
 
   const championId = champion?.entry?.id || null;
   const firstRoundCount = rounds[0].matches.length;
   const totalHeight = firstRoundCount * UNIT_H;
-  const totalWidth = rounds.length * (CARD_W + CONN_W) + 210; // extra space for Champion box
+  const totalWidth = BADGE_COL_W + rounds.length * (CARD_W + CONN_W) + 210; // extra space for Champion box
 
   const getMatchCenterY = (rIdx: number, mIdx: number) =>
     (mIdx + 0.5) * Math.pow(2, rIdx) * UNIT_H;
@@ -189,7 +244,7 @@ export function BracketTreeView({
     return { stroke: '#cbd5e1', width: 1.4, priority: 0 };
   };
 
-  const getColX = (rIdx: number) => rIdx * (CARD_W + CONN_W);
+  const getColX = (rIdx: number) => BADGE_COL_W + rIdx * (CARD_W + CONN_W);
 
   const finalRoundIdx = rounds.length - 1;
   const finalCenterY = getMatchCenterY(finalRoundIdx, 0);
@@ -400,6 +455,74 @@ export function BracketTreeView({
         </div>
       )}
 
+      {/* 최종 입상 요약 바 (우승·준우승·4강·8강 클릭 시 경로 추적!) */}
+      {(podium.champion || podium.semis.length > 0 || podium.quarters.length > 0) && (
+        <div className="px-4 py-2 bg-amber-50/70 border-b border-amber-200/80 flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          {podium.champion && (
+            <button
+              onClick={() => {
+                const s = playerMap.get(podium.champion!.id);
+                if (s) selectSearchPlayer(s);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white font-black shadow-sm hover:bg-rose-700 transition"
+            >
+              <span>우승</span>
+              <span>{podium.champion.name}</span>
+            </button>
+          )}
+          {podium.runnerUp && (
+            <button
+              onClick={() => {
+                const s = playerMap.get(podium.runnerUp!.id);
+                if (s) selectSearchPlayer(s);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500 text-white font-black shadow-sm hover:bg-orange-600 transition"
+            >
+              <span>준우승</span>
+              <span>{podium.runnerUp.name}</span>
+            </button>
+          )}
+          {podium.semis.length > 0 && (
+            <div className="inline-flex flex-wrap items-center gap-1">
+              <span className="px-1.5 py-0.5 rounded bg-slate-600 text-white text-[10px] font-black">
+                4강
+              </span>
+              {podium.semis.map((e) => (
+                <button
+                  key={e.id}
+                  onClick={() => {
+                    const s = playerMap.get(e.id);
+                    if (s) selectSearchPlayer(s);
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-800 hover:border-rose-400 hover:text-rose-700 font-extrabold transition"
+                >
+                  {e.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {podium.quarters.length > 0 && (
+            <div className="inline-flex flex-wrap items-center gap-1">
+              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 border border-slate-300 text-[10px] font-black">
+                8강
+              </span>
+              {podium.quarters.map((e) => (
+                <button
+                  key={e.id}
+                  onClick={() => {
+                    const s = playerMap.get(e.id);
+                    if (s) selectSearchPlayer(s);
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-rose-400 hover:text-rose-700 font-bold transition"
+                >
+                  {e.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Scrollable Bracket Canvas */}
       <div ref={scrollRef} className="overflow-x-auto overflow-y-auto max-h-[75vh] p-4 bg-slate-50/40">
         <div
@@ -531,6 +654,52 @@ export function BracketTreeView({
                 </g>
               ))}
             </svg>
+
+            {/* 좌측 입상 배지 컬럼 (1라운드 선수 옆에 우승/준우승/4강/8강 배지 표시) */}
+            {rounds[0]?.matches.map((m, mIdx) => {
+              const cy = getMatchCenterY(0, mIdx);
+              return [
+                { slot: m.slot1, y: 44 + cy - 18 },
+                { slot: m.slot2, y: 44 + cy + 18 },
+              ].map(({ slot, y }, sIdx) => {
+                const entryId = slot.entry?.id;
+                if (!entryId) return null;
+                const rank = placementMap.get(entryId);
+                if (!rank) return null;
+
+                const badgeStyle =
+                  rank === '우승'
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : rank === '준우승'
+                    ? 'bg-orange-500 text-white shadow-sm'
+                    : rank === '4강'
+                    ? 'bg-slate-600 text-white'
+                    : 'bg-slate-200 text-slate-700 border border-slate-300';
+
+                return (
+                  <button
+                    key={`badge-${m.matchId}-${sIdx}`}
+                    onClick={() => {
+                      const s = playerMap.get(entryId);
+                      if (s) selectSearchPlayer(s);
+                    }}
+                    onMouseEnter={() => setHoveredEntryId(entryId)}
+                    onMouseLeave={() => setHoveredEntryId(null)}
+                    style={{
+                      position: 'absolute',
+                      left: '0px',
+                      top: `${y - 11}px`,
+                      width: `${BADGE_COL_W - 8}px`,
+                      height: '22px',
+                    }}
+                    className={`rounded-md text-[11px] font-black flex items-center justify-center transition hover:scale-105 ${badgeStyle}`}
+                    title={`${slot.entry!.name} (${rank}) — 클릭하여 전체 경로 추적`}
+                  >
+                    {rank}
+                  </button>
+                );
+              });
+            })}
 
             {/* Match Cards Layer */}
             {rounds.map((r, rIdx) =>
