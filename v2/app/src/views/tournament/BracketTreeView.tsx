@@ -56,17 +56,18 @@ export function BracketTreeView({
   const [cardStyle, setCardStyle] = useState<'ultraslim' | 'uniform'>('ultraslim');
   const isSplit = layoutMode === 'split' && rounds.length >= 2 && r1Count >= 2;
 
-  const computeDefaultZoom = (split = isSplit) => {
+  const computeFitZoom = (canvasW: number) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     if (isMobile) return r1Count >= 64 ? 0.65 : 0.8;
-    if (split) {
-      if (r1Count >= 64) return 0.7;
-      if (r1Count >= 32) return 0.85;
-      return 0.95;
+    const containerW = scrollRef.current?.clientWidth
+      ? scrollRef.current.clientWidth - 34
+      : Math.min(typeof window !== 'undefined' ? window.innerWidth - 64 : 1200, 1214);
+    if (r1Count <= 32 && canvasW > 0) {
+      return Math.min(1, Math.max(0.45, Math.floor((containerW / canvasW) * 100) / 100));
     }
-    return r1Count >= 64 ? 0.85 : 1;
+    return isSplit ? 0.65 : 0.85;
   };
-  const [zoom, setZoom] = useState<number>(() => computeDefaultZoom(computeDefaultLayout() === 'split'));
+  const [zoom, setZoom] = useState<number>(0.9);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
   const [pinnedEntryId, setPinnedEntryId] = useState<string | null>(null);
@@ -77,7 +78,6 @@ export function BracketTreeView({
   useEffect(() => {
     const nextLayout = computeDefaultLayout();
     setLayoutMode(nextLayout);
-    setZoom(computeDefaultZoom(nextLayout === 'split' && rounds.length >= 2 && r1Count >= 2));
     setPinnedEntryId(null);
     setTreeSearch('');
   }, [r1Count, rounds[0]?.matches[0]?.slot1?.entry?.id]);
@@ -191,11 +191,9 @@ export function BracketTreeView({
   // 최종 입상(우승 / 준우승 / 4강 / 8강) 공용 코어 함수로 자동 집계
   const { placementMap, podium } = useMemo(() => computePodiumAndPlacements(rounds), [rounds]);
 
-  if (!rounds.length) return null;
-
   const championId = champion?.entry?.id || null;
-  const firstRoundCount = rounds[0].matches.length;
-  const finalRoundIdx = rounds.length - 1;
+  const firstRoundCount = rounds[0]?.matches.length || 0;
+  const finalRoundIdx = Math.max(0, rounds.length - 1);
   const halfRounds = finalRoundIdx; // 결승 이전 라운드 수
   const halfFirstRoundCount = Math.max(1, firstRoundCount / 2);
 
@@ -227,16 +225,32 @@ export function BracketTreeView({
     }
   }
 
-  const rightBadgeX = isSplit ? rightColXs[0] + getRoundW(0) + 6 : 0;
+  const rightBadgeX = isSplit ? (rightColXs[0] || 0) + getRoundW(0) + 6 : 0;
 
   // 레이아웃 모드별 캔버스 크기
   const totalHeight = isSplit
     ? Math.max(halfFirstRoundCount * UNIT_H, 270)
     : firstRoundCount * UNIT_H;
 
-  const totalWidth = isSplit
+  const totalWidth = !rounds.length
+    ? 0
+    : isSplit
     ? rightBadgeX + BADGE_COL_W
     : leftColXs[finalRoundIdx] + getRoundW(finalRoundIdx) + CONN_W + CHAMP_W + 12;
+
+  // PC에서 32강 이하(또는 64강)가 가로 스크롤 없이 화면 폭에 딱 맞게 자동 맞춤
+  useEffect(() => {
+    if (!totalWidth) return;
+    const applyFit = () => setZoom(computeFitZoom(totalWidth));
+    const raf = requestAnimationFrame(applyFit);
+    window.addEventListener('resize', applyFit);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', applyFit);
+    };
+  }, [totalWidth, layoutMode, cardStyle, isFullscreen, r1Count]);
+
+  if (!rounds.length) return null;
 
   const isRightSideMatch = (rIdx: number, mIdx: number) => {
     if (!isSplit || rIdx === finalRoundIdx) return false;
@@ -416,10 +430,7 @@ export function BracketTreeView({
             <div className="inline-flex bg-white border border-slate-300 rounded-lg p-0.5 gap-0.5 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setLayoutMode('split');
-                  setZoom(computeDefaultZoom(true));
-                }}
+                onClick={() => setLayoutMode('split')}
                 className={`h-6 px-2 rounded text-[11px] font-black transition ${
                   layoutMode === 'split'
                     ? 'bg-slate-900 text-white'
@@ -431,10 +442,7 @@ export function BracketTreeView({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setLayoutMode('single');
-                  setZoom(computeDefaultZoom(false));
-                }}
+                onClick={() => setLayoutMode('single')}
                 className={`h-6 px-2 rounded text-[11px] font-black transition ${
                   layoutMode === 'single'
                     ? 'bg-slate-900 text-white'
@@ -466,9 +474,14 @@ export function BracketTreeView({
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="text-[11px] font-black text-slate-700 w-9 text-center">
+            <button
+              type="button"
+              onClick={() => setZoom(computeFitZoom(totalWidth))}
+              className="text-[11px] font-black text-slate-700 hover:text-blue-600 w-10 text-center"
+              title="클릭하면 화면 폭에 딱 맞게 자동 맞춤"
+            >
               {Math.round(zoom * 100)}%
-            </span>
+            </button>
             <button
               onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
               className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
