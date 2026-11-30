@@ -1,10 +1,6 @@
 // v2/app/src/components/club/ClubAnalyticsDashboard.tsx
-// 기존 대덕밸리 index.html(#tab-dashboard-view) + dashboard.js 5단 구조를 그대로 계승한
+// 기존 대덕밸리 index.html(#tab-dashboard-view) + dashboard.js 디자인·지표·차트를 그대로 계승한
 // 멀티 동호회 공용 누적 통계 대시보드 (pingpong_v2 정규화 테이블 + 오늘 실시간 경기 자동 합산)
-// 1) 상단 헤더 + 3대 KPI (총 대회 수 · 총 기록 경기 수 · 참가 선수 수)
-// 2) 종합 랭킹 4종 세로 막대 차트 (최다 우승[상위부·전체] · 최다 출석 · 하위부 최다 우승 · 하위부 최다 준우승)
-// 3) 선수별 기록 분석 (좌: 검색·정렬4종·목록 / 우: 프로필 + [대회별 점수·누적 추이 / 6각 능력치] + [주요 상대별 전적] + [상대별 상세 전적표 & 맞대결 펼침])
-// 4) 하단 1:1 상대 전적 비교
 
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -46,6 +42,7 @@ interface OppMatchItem {
 
 interface OppRecord {
   oppName: string;
+  oppGrade: string;
   coAttend: number;
   played: number;
   wins: number;
@@ -72,10 +69,12 @@ interface AggregatedPlayer {
   played: number;
   wins: number;
   losses: number;
-  setsWon: number;
-  setsLost: number;
+  groupPlayed: number;
+  groupWins: number;
   bracketPlayed: number;
   bracketWins: number;
+  setsWon: number;
+  setsLost: number;
   upperWins: number;
   upperRunners: number;
   upperSemis: number;
@@ -109,8 +108,8 @@ function HexRadarChart({
   values: [number, number, number, number, number, number];
   labels: [string, string, string, string, string, string];
 }) {
-  const cx = 140;
-  const cy = 115;
+  const cx = 145;
+  const cy = 118;
   const R = 74;
 
   const pt = (idx: number, ratio: number): [number, number] => {
@@ -126,7 +125,7 @@ function HexRadarChart({
     .join(' ');
 
   return (
-    <svg viewBox="0 0 280 230" className="w-full h-56 select-none">
+    <svg viewBox="0 0 290 236" className="w-full h-60 select-none">
       {ringPolys.map((poly, idx) => (
         <polygon
           key={idx}
@@ -143,7 +142,7 @@ function HexRadarChart({
       })}
       <polygon
         points={dataPoly}
-        fill="rgba(30, 64, 175, 0.22)"
+        fill="rgba(30, 64, 175, 0.2)"
         stroke="#1e40af"
         strokeWidth={2.2}
         strokeLinejoin="round"
@@ -173,13 +172,12 @@ function HexRadarChart({
   );
 }
 
-/** index.html 명예의 전당 4종 세로 막대 차트 (상위 10명 · 막대 클릭 시 선수 선택!) */
+/** index.html 명예의 전당 4종 세로 막대 차트 (딥블루 #1e40af · Y축 눈금 · 45° X축 이름 · 클릭 시 선수 선택!) */
 function VerticalRankingChart({
   title,
   sub,
   items,
   unit,
-  barColor,
   selectedName,
   onSelectPlayer,
 }: {
@@ -187,18 +185,33 @@ function VerticalRankingChart({
   sub?: string;
   items: { name: string; value: number }[];
   unit: string;
-  barColor: string;
   selectedName: string;
   onSelectPlayer: (name: string) => void;
 }) {
   const top10 = items.slice(0, 10);
-  const maxVal = Math.max(...top10.map((i) => i.value), 1);
+  const rawMax = Math.max(...top10.map((i) => i.value), 1);
+  // 깔끔한 정수 Y축 눈금 계산
+  const step = rawMax <= 5 ? 1 : rawMax <= 10 ? 1 : rawMax <= 25 ? 5 : 10;
+  const maxY = Math.ceil(rawMax / step) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= maxY; v += step) ticks.push(v);
+
+  const W = 280;
+  const H = 195;
+  const padL = 26;
+  const padR = 8;
+  const padT = 12;
+  const padB = 46;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const slotW = top10.length > 0 ? plotW / top10.length : plotW;
+  const barW = Math.min(18, Math.max(10, slotW * 0.64));
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-      <div className="px-4 py-2.5 border-b border-slate-100 flex items-baseline gap-1.5">
-        <h3 className="text-xs sm:text-sm font-black text-slate-900">{title}</h3>
-        {sub && <span className="text-[11px] font-bold text-slate-400">{sub}</span>}
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col">
+      <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-baseline gap-1.5">
+        <h3 className="text-xs sm:text-[13px] font-black text-slate-900">{title}</h3>
+        {sub && <span className="text-[10.5px] font-bold text-slate-400">{sub}</span>}
       </div>
 
       {top10.length === 0 ? (
@@ -206,48 +219,66 @@ function VerticalRankingChart({
           아직 기록이 없습니다.
         </div>
       ) : (
-        <div className="px-2.5 sm:px-3.5 pt-4 pb-3 h-48 sm:h-52 flex items-end gap-1 sm:gap-1.5">
-          {top10.map((it, idx) => {
-            const pct = Math.max(10, Math.round((it.value / maxVal) * 100));
-            const isSel = it.name === selectedName;
-            return (
-              <button
-                key={`${it.name}-${idx}`}
-                type="button"
-                onClick={() => onSelectPlayer(it.name)}
-                className="flex-1 min-w-0 h-full flex flex-col items-center justify-end group cursor-pointer"
-                title={`${it.name}: ${it.value}${unit} (클릭하여 상세 분석 보기)`}
-              >
-                <span className="text-[10px] font-black text-slate-700 mb-1 leading-none">
-                  {it.value}
-                </span>
-                <div className="w-full flex-1 flex items-end justify-center">
-                  <div
-                    className={`w-full max-w-[28px] rounded-t-md transition-all duration-300 ${
-                      isSel
-                        ? 'bg-amber-500 ring-2 ring-amber-300'
-                        : `${barColor} opacity-90 group-hover:opacity-100`
-                    }`}
-                    style={{ height: `${pct}%` }}
-                  />
-                </div>
-                <span
-                  className={`mt-1.5 text-[10px] sm:text-[11px] font-extrabold truncate w-full text-center ${
-                    isSel ? 'text-indigo-700' : 'text-slate-600 group-hover:text-slate-950'
-                  }`}
+        <div className="px-2 py-2">
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-44 sm:h-48 select-none">
+            {/* Y축 가이드선 + 눈금 */}
+            {ticks.map((v) => {
+              const y = padT + plotH - (v / maxY) * plotH;
+              return (
+                <g key={v}>
+                  <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#eef2f6" strokeWidth={0.9} />
+                  <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9.5" fill="#64748b">
+                    {v}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* 세로 막대 + 45° 이름 라벨 */}
+            {top10.map((it, idx) => {
+              const cx = padL + slotW * idx + slotW / 2;
+              const bh = Math.max(2, (it.value / maxY) * plotH);
+              const y = padT + plotH - bh;
+              const isSel = it.name === selectedName;
+              return (
+                <g
+                  key={`${it.name}-${idx}`}
+                  onClick={() => onSelectPlayer(it.name)}
+                  className="cursor-pointer group"
                 >
-                  {it.name}
-                </span>
-              </button>
-            );
-          })}
+                  <rect
+                    x={cx - barW / 2}
+                    y={y}
+                    width={barW}
+                    height={bh}
+                    rx={3}
+                    fill={isSel ? '#2563eb' : '#1e40af'}
+                    opacity={isSel ? 1 : 0.92}
+                  >
+                    <title>{`${it.name}: ${it.value}${unit}`}</title>
+                  </rect>
+                  <text
+                    x={cx}
+                    y={padT + plotH + 10}
+                    textAnchor="end"
+                    fontSize="9.5"
+                    fontWeight={isSel ? '800' : '600'}
+                    fill={isSel ? '#1e40af' : '#475569'}
+                    transform={`rotate(-45 ${cx} ${padT + plotH + 10})`}
+                  >
+                    {it.name}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
         </div>
       )}
     </div>
   );
 }
 
-/** 대회별 점수 & 누적 추이 차트 (복합 / 꺾은선 / 막대 — 순수 SVG) */
+/** 대회별 점수 & 누적 추이 차트 (index.html 복합/꺾은선/막대 그대로!) */
 function ScoreTrendChart({
   history,
   mode,
@@ -257,48 +288,67 @@ function ScoreTrendChart({
 }) {
   if (history.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs font-bold text-slate-400">
+      <div className="h-60 flex items-center justify-center text-xs font-bold text-slate-400">
         대회 참가 이력이 없습니다.
       </div>
     );
   }
 
-  // 최근 18회차까지 깔끔히 표시
-  const slice = history.slice(-18);
   const W = 440;
-  const H = 210;
-  const padL = 32;
-  const padR = 36;
-  const padT = 18;
-  const padB = 34;
+  const H = 240;
+  const padL = 38;
+  const padR = 42;
+  const padT = 26;
+  const padB = 42;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const maxDay = Math.max(...slice.map((h) => h.points), 8);
-  const maxCum = Math.max(...slice.map((h) => h.cumulativePoints), 10);
-  const stepX = slice.length > 1 ? plotW / slice.length : plotW;
-  const barW = Math.min(18, Math.max(6, stepX * 0.55));
+  const maxDay = Math.max(...history.map((h) => h.points), 9);
+  const maxCumRaw = Math.max(...history.map((h) => h.cumulativePoints), 20);
+  const maxCum = Math.ceil(maxCumRaw / 20) * 20;
+  const stepX = plotW / Math.max(history.length, 1);
+  const barW = Math.min(14, Math.max(4, stepX * 0.62));
 
   const xOf = (i: number) => padL + stepX * i + stepX / 2;
   const yDay = (v: number) => padT + plotH - (v / maxDay) * plotH;
   const yCum = (v: number) => padT + plotH - (v / maxCum) * plotH;
 
-  const cumLinePoints = slice.map((h, i) => `${xOf(i)},${yCum(h.cumulativePoints)}`).join(' ');
-  const dayLinePoints = slice.map((h, i) => `${xOf(i)},${yDay(h.points)}`).join(' ');
+  const cumLinePoints = history.map((h, i) => `${xOf(i)},${yCum(h.cumulativePoints)}`).join(' ');
+  const dayLinePoints = history.map((h, i) => `${xOf(i)},${yDay(h.points)}`).join(' ');
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-56 select-none">
-      {/* 가로 가이드선 */}
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-60 select-none">
+      {/* 상단 범례 */}
+      <g transform={`translate(${W / 2 - 96}, 10)`}>
+        {mode !== 'bar' && (
+          <>
+            <circle cx={6} cy={0} r={3.5} fill="none" stroke="#1e40af" strokeWidth={1.8} />
+            <text x={14} y={3.5} fontSize="10" fontWeight="700" fill="#475569">
+              누적 승점
+            </text>
+          </>
+        )}
+        {mode !== 'line' && (
+          <>
+            <circle cx={88} cy={0} r={3.5} fill="#93b4ea" />
+            <text x={96} y={3.5} fontSize="10" fontWeight="700" fill="#475569">
+              대회별 획득 점수
+            </text>
+          </>
+        )}
+      </g>
+
+      {/* Y축 가이드선 + 좌/우 눈금 */}
       {[0, 0.25, 0.5, 0.75, 1].map((r) => {
         const y = padT + plotH * (1 - r);
         return (
           <g key={r}>
-            <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#e2e8f0" strokeWidth={0.8} />
+            <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#eef2f6" strokeWidth={0.9} />
             <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9" fill="#64748b">
               {Math.round(maxDay * r)}
             </text>
             {mode !== 'bar' && (
-              <text x={W - padR + 5} y={y + 3} textAnchor="start" fontSize="9" fill="#1d4ed8">
+              <text x={W - padR + 5} y={y + 3} textAnchor="start" fontSize="9" fill="#64748b">
                 {Math.round(maxCum * r)}
               </text>
             )}
@@ -306,49 +356,72 @@ function ScoreTrendChart({
         );
       })}
 
-      {/* 당일 획득 점수 막대 (combo / bar) */}
+      {/* 좌·우 축 세로 라벨 */}
+      <text
+        x={10}
+        y={padT + plotH / 2}
+        textAnchor="middle"
+        fontSize="9"
+        fontWeight="700"
+        fill="#64748b"
+        transform={`rotate(-90 10 ${padT + plotH / 2})`}
+      >
+        대회 획득 점수
+      </text>
+      {mode !== 'bar' && (
+        <text
+          x={W - 9}
+          y={padT + plotH / 2}
+          textAnchor="middle"
+          fontSize="9"
+          fontWeight="700"
+          fill="#64748b"
+          transform={`rotate(90 ${W - 9} ${padT + plotH / 2})`}
+        >
+          누적 승점
+        </text>
+      )}
+
+      {/* 대회별 획득 점수 막대 */}
       {(mode === 'combo' || mode === 'bar') &&
-        slice.map((h, i) => {
+        history.map((h, i) => {
           const x = xOf(i) - barW / 2;
           const y = yDay(h.points);
           const bh = padT + plotH - y;
           return (
-            <g key={`b-${h.slug}-${i}`}>
-              <rect
-                x={x}
-                y={y}
-                width={barW}
-                height={Math.max(2, bh)}
-                rx={3}
-                fill="#93c5fd"
-                stroke="#3b82f6"
-                strokeWidth={0.7}
-              >
-                <title>{`${h.date} · +${h.points}점 (${h.detail}) · 누적 ${h.cumulativePoints}점`}</title>
-              </rect>
-            </g>
+            <rect
+              key={`b-${h.slug}-${i}`}
+              x={x}
+              y={y}
+              width={barW}
+              height={Math.max(2, bh)}
+              rx={2}
+              fill="#93b4ea"
+            >
+              <title>{`${h.date} · +${h.points}점 (${h.detail}) · 누적 ${h.cumulativePoints}점`}</title>
+            </rect>
           );
         })}
 
-      {/* 누적 추이 꺾은선 (combo / line) */}
+      {/* 누적 승점 꺾은선 */}
       {(mode === 'combo' || mode === 'line') && (
         <>
           <polyline
             fill="none"
             stroke="#1e40af"
-            strokeWidth={2.2}
+            strokeWidth={2}
             strokeLinejoin="round"
-            points={mode === 'line' ? cumLinePoints : cumLinePoints}
+            points={cumLinePoints}
           />
-          {slice.map((h, i) => (
+          {history.map((h, i) => (
             <circle
               key={`c-${h.slug}-${i}`}
               cx={xOf(i)}
               cy={yCum(h.cumulativePoints)}
-              r={3}
+              r={2.8}
               fill="#1e40af"
               stroke="#fff"
-              strokeWidth={1.2}
+              strokeWidth={1}
             >
               <title>{`${h.date} · 누적 ${h.cumulativePoints}점 (+${h.points}점, ${h.dayWin}승${h.dayLose}패)`}</title>
             </circle>
@@ -360,25 +433,28 @@ function ScoreTrendChart({
         <polyline
           fill="none"
           stroke="#10b981"
-          strokeWidth={1.6}
+          strokeWidth={1.5}
           strokeDasharray="3 2"
           points={dayLinePoints}
         />
       )}
 
-      {/* X축 날짜 라벨 (MM-DD) */}
-      {slice.map((h, i) => {
-        const showEvery = slice.length > 10 ? 2 : 1;
-        if (i % showEvery !== 0 && i !== slice.length - 1) return null;
+      {/* X축 날짜 라벨 (45° 기울임) */}
+      {history.map((h, i) => {
+        const showEvery = Math.max(1, Math.ceil(history.length / 10));
+        if (i % showEvery !== 0 && i !== history.length - 1) return null;
+        const x = xOf(i);
+        const y = padT + plotH + 12;
         return (
           <text
             key={`x-${h.slug}-${i}`}
-            x={xOf(i)}
-            y={H - 12}
-            textAnchor="middle"
+            x={x}
+            y={y}
+            textAnchor="end"
             fontSize="8.5"
-            fontWeight="700"
+            fontWeight="600"
             fill="#64748b"
+            transform={`rotate(-45 ${x} ${y})`}
           >
             {h.date.slice(5)}
           </text>
@@ -427,7 +503,6 @@ export function ClubAnalyticsDashboard({
     void refreshDb();
   }, [clubSlug]);
 
-  // 오늘 라이브 경기 분석 (DB에 이미 정산된 동일 board_slug가 있으면 중복 합산 방지)
   const todayAnalytics = useMemo(
     () =>
       computeBoardAnalytics(
@@ -442,7 +517,7 @@ export function ClubAnalyticsDashboard({
   const { players, totalLeagues, totalMatches, allH2H } = useMemo(() => {
     const gradeByName = new Map(members.map((m) => [m.name, m.grade]));
     const pMap = new Map<string, AggregatedPlayer>();
-    const leagueMeta = new Map<string, string>(); // slug -> match_date
+    const leagueMeta = new Map<string, string>();
     const attendeesBySlug = new Map<string, Set<string>>();
     const dayWinLoseBySlug = new Map<string, Map<string, { win: number; lose: number }>>();
     const dayPointsBySlug = new Map<string, Map<string, { pts: number; details: string[] }>>();
@@ -458,10 +533,12 @@ export function ClubAnalyticsDashboard({
           played: 0,
           wins: 0,
           losses: 0,
-          setsWon: 0,
-          setsLost: 0,
+          groupPlayed: 0,
+          groupWins: 0,
           bracketPlayed: 0,
           bracketWins: 0,
+          setsWon: 0,
+          setsLost: 0,
           upperWins: 0,
           upperRunners: 0,
           upperSemis: 0,
@@ -486,6 +563,7 @@ export function ClubAnalyticsDashboard({
       if (!o) {
         o = {
           oppName,
+          oppGrade: gradeByName.get(oppName) || pMap.get(oppName)?.grade || '',
           coAttend: 0,
           played: 0,
           wins: 0,
@@ -495,6 +573,8 @@ export function ClubAnalyticsDashboard({
           matches: [],
         };
         p.opponents.set(oppName, o);
+      } else if (!o.oppGrade) {
+        o.oppGrade = gradeByName.get(oppName) || pMap.get(oppName)?.grade || '';
       }
       return o;
     };
@@ -538,14 +618,12 @@ export function ClubAnalyticsDashboard({
 
     const dbSlugs = new Set<string>();
     if (dbData?.connected) {
-      // 1) 개인 참가 및 회차 기록
       dbData.playerRows.forEach((r) => {
         dbSlugs.add(r.board_slug);
         ensureP(r.player_name, r.grade);
         addAttendee(r.board_slug, r.match_date, r.player_name);
       });
 
-      // 2) 입상 기록 (상위부/하위부/전체부 구분 + dashboard.js 포인트 공식 100% 동일)
       dbData.placements.forEach((r) => {
         dbSlugs.add(r.board_slug);
         const p = ensureP(r.entry_name);
@@ -588,7 +666,6 @@ export function ClubAnalyticsDashboard({
         }
       });
 
-      // 3) 맞대결 로그 (2,761경기 전체)
       dbData.h2hRows.forEach((m) => {
         dbSlugs.add(m.board_slug);
         addAttendee(m.board_slug, m.match_date, m.p1_name);
@@ -607,7 +684,6 @@ export function ClubAnalyticsDashboard({
       });
     }
 
-    // 오늘 진행 중인 라이브 경기 합산 (DB에 아직 없는 경우만)
     const todayHasMatches = todayAnalytics.h2hLogs.length > 0;
     if (todayHasMatches && !dbSlugs.has(currentBoardSlug)) {
       const todayDate = dataset.matchDate;
@@ -630,7 +706,6 @@ export function ClubAnalyticsDashboard({
       });
     }
 
-    // 4) 맞대결 로그 기반 승패·세트·상대전적 계산
     combinedH2H.forEach((m) => {
       if (m.isCoChampion) return;
       const p1 = ensureP(m.p1);
@@ -653,7 +728,12 @@ export function ClubAnalyticsDashboard({
         p1.losses++;
       }
 
-      if (m.kind === 'bracket') {
+      if (m.kind === 'group') {
+        p1.groupPlayed++;
+        p2.groupPlayed++;
+        if (p1Won) p1.groupWins++;
+        else if (p2Won) p2.groupWins++;
+      } else {
         p1.bracketPlayed++;
         p2.bracketPlayed++;
         if (p1Won) p1.bracketWins++;
@@ -692,9 +772,8 @@ export function ClubAnalyticsDashboard({
       });
     });
 
-    // 5) 회차별 날짜 오름차순으로 동반출전(coAttend) + 출석수 + 누적 점수 타임라인 구성
-    const sortedSlugs = Array.from(leagueMeta.entries()).sort((a, b) =>
-      a[1].localeCompare(b[1]) || a[0].localeCompare(b[0])
+    const sortedSlugs = Array.from(leagueMeta.entries()).sort(
+      (a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0])
     );
 
     sortedSlugs.forEach(([slug, date]) => {
@@ -739,7 +818,9 @@ export function ClubAnalyticsDashboard({
       };
     });
 
-    list.sort((a, b) => b.totalPoints - a.totalPoints || b.winRate - a.winRate || a.name.localeCompare(b.name, 'ko'));
+    list.sort(
+      (a, b) => b.totalPoints - a.totalPoints || b.winRate - a.winRate || a.name.localeCompare(b.name, 'ko')
+    );
 
     return {
       players: list,
@@ -749,7 +830,6 @@ export function ClubAnalyticsDashboard({
     };
   }, [dbData, todayAnalytics, currentBoardSlug, dataset.matchDate, members]);
 
-  // 기본 선수 자동 선택
   useEffect(() => {
     if (players.length > 0 && (!selectedPlayerName || !players.some((p) => p.name === selectedPlayerName))) {
       setSelectedPlayerName(players[0].name);
@@ -760,7 +840,6 @@ export function ClubAnalyticsDashboard({
     }
   }, [players, selectedPlayerName, h2hA, h2hB]);
 
-  // 4대 랭킹 데이터 (index.html과 100% 동일한 4종!)
   const rankUpperWins = useMemo(
     () =>
       players
@@ -797,7 +876,6 @@ export function ClubAnalyticsDashboard({
     [players]
   );
 
-  // 좌측 선수 목록 필터 & 정렬 4종
   const sortedPlayerList = useMemo(() => {
     const q = playerQuery.trim().toLowerCase();
     const filtered = players.filter(
@@ -825,7 +903,25 @@ export function ClubAnalyticsDashboard({
     setMobileListOpen(false);
   };
 
-  // 선택 선수 6각 능력치
+  // 선택 선수 라이벌 요약 4종 (최다 대결 · 최다 동반 대회 · 강세 상대 · 열세 상대)
+  const rivalSummary = useMemo(() => {
+    if (!selectedPlayer) return null;
+    const allOpps = Array.from(selectedPlayer.opponents.values());
+    const playedOpps = allOpps.filter((o) => o.played > 0);
+    const mostPlayed = [...playedOpps].sort((a, b) => b.played - a.played || b.wins - a.wins)[0] || null;
+    const mostCoAttend = [...allOpps].sort((a, b) => b.coAttend - a.coAttend)[0] || null;
+    const eligible = playedOpps.filter((o) => o.played >= 2);
+    const strongest =
+      [...eligible].sort(
+        (a, b) => b.wins / b.played - a.wins / a.played || b.played - a.played
+      )[0] || null;
+    const weakest =
+      [...eligible].sort(
+        (a, b) => a.wins / a.played - b.wins / b.played || b.played - a.played
+      )[0] || null;
+    return { mostPlayed, mostCoAttend, strongest, weakest };
+  }, [selectedPlayer]);
+
   const radarValues = useMemo<[number, number, number, number, number, number]>(() => {
     if (!selectedPlayer) return [0, 0, 0, 0, 0, 0];
     const maxAttend = Math.max(...players.map((p) => p.attendCount), 1);
@@ -848,7 +944,6 @@ export function ClubAnalyticsDashboard({
     ];
   }, [selectedPlayer, players]);
 
-  // 선택 선수의 상대별 전적 리스트
   const selectedOpponents = useMemo(() => {
     if (!selectedPlayer) return [];
     const q = oppFilter.trim().toLowerCase();
@@ -865,7 +960,6 @@ export function ClubAnalyticsDashboard({
     [expandedOppName, selectedPlayer]
   );
 
-  // 1:1 직접 비교
   const h2hSummary = useMemo(() => {
     if (!h2hA || !h2hB || h2hA === h2hB) return null;
     const matches = allH2H.filter(
@@ -897,15 +991,20 @@ export function ClubAnalyticsDashboard({
     setSettling(false);
   };
 
+  const maxOppPlayed = Math.max(...top12Opponents.map((x) => x.played), 5);
+  const oppAxisMax = Math.ceil(maxOppPlayed / 5) * 5;
+
   return (
     <div className="space-y-4">
       {/* ================================================================= */}
-      {/* 1. 상단 헤더 · DB 상태 · 동작 버튼 (index.html dx-head 계승) */}
+      {/* 1. 상단 헤더 (index.html dx-head 100% 동일) */}
       {/* ================================================================= */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div>
-          <p className="text-[11px] font-extrabold text-indigo-600">{clubName}</p>
-          <h2 className="text-lg md:text-xl font-black text-slate-900">📊 통계 대시보드</h2>
+          <p className="text-xs font-bold text-slate-400">{clubName}</p>
+          <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
+            통계 대시보드
+          </h2>
           <div className="mt-1 flex items-center gap-1.5 text-xs font-bold text-slate-500">
             <span
               className={`w-2 h-2 rounded-full ${
@@ -918,9 +1017,9 @@ export function ClubAnalyticsDashboard({
             />
             <span>
               {loadingDb
-                ? 'Supabase DB에서 누적 통계를 불러오는 중...'
+                ? '통계를 불러오는 중입니다…'
                 : dbData?.connected
-                ? `Supabase DB 연동 완료 · 역대 ${totalLeagues}회차 · ${totalMatches.toLocaleString()}경기`
+                ? `최신 통계입니다 · 정규 ${totalLeagues}개 대회 · ${totalMatches.toLocaleString()}경기`
                 : '오늘 진행 중인 리그 기록 표시 중'}
             </span>
           </div>
@@ -931,7 +1030,7 @@ export function ClubAnalyticsDashboard({
             type="button"
             onClick={() => void refreshDb()}
             disabled={loadingDb}
-            className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black inline-flex items-center gap-1.5"
+            className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingDb ? 'animate-spin' : ''}`} /> 통계 새로고침
           </button>
@@ -940,52 +1039,51 @@ export function ClubAnalyticsDashboard({
               type="button"
               onClick={() => void handleSettle()}
               disabled={settling}
-              className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm disabled:opacity-60"
+              className="h-9 px-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm disabled:opacity-60"
             >
               <Database className="w-3.5 h-3.5" />
-              {settling ? 'DB 정산 중...' : '오늘 리그 DB 마감 정산'}
+              {settling ? 'DB 정산 중...' : '오늘 리그 DB 정산'}
             </button>
           )}
         </div>
       </div>
 
       {/* ================================================================= */}
-      {/* 2. 전체 요약 3대 KPI (index.html dx-kpis 100% 동일!) */}
+      {/* 2. 전체 요약 3대 KPI (숫자 위 · 라벨 아래 — index.html 동일!) */}
       {/* ================================================================= */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm">
-          <div className="text-[11px] sm:text-xs font-bold text-slate-500">총 대회 수</div>
-          <div className="text-xl sm:text-3xl font-black text-slate-900 mt-1">
+        <div className="bg-white rounded-2xl border border-slate-200/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs">
+          <div className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {totalLeagues}
-            <span className="text-xs sm:text-sm font-bold text-slate-400 ml-1">회</span>
+            <span className="text-xs sm:text-sm font-bold text-slate-500 ml-0.5">회</span>
           </div>
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-400 mt-1">총 대회 수</div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm">
-          <div className="text-[11px] sm:text-xs font-bold text-slate-500">총 기록 경기 수</div>
-          <div className="text-xl sm:text-3xl font-black text-blue-700 mt-1">
+        <div className="bg-white rounded-2xl border border-slate-200/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs">
+          <div className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {totalMatches.toLocaleString()}
-            <span className="text-xs sm:text-sm font-bold text-slate-400 ml-1">경기</span>
+            <span className="text-xs sm:text-sm font-bold text-slate-500 ml-0.5">경기</span>
           </div>
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-400 mt-1">총 기록 경기 수</div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm">
-          <div className="text-[11px] sm:text-xs font-bold text-slate-500">참가 선수 수</div>
-          <div className="text-xl sm:text-3xl font-black text-emerald-700 mt-1">
+        <div className="bg-white rounded-2xl border border-slate-200/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs">
+          <div className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {players.length}
-            <span className="text-xs sm:text-sm font-bold text-slate-400 ml-1">명</span>
+            <span className="text-xs sm:text-sm font-bold text-slate-500 ml-0.5">명</span>
           </div>
+          <div className="text-[11px] sm:text-xs font-semibold text-slate-400 mt-1">참가 선수 수</div>
         </div>
       </div>
 
       {/* ================================================================= */}
-      {/* 3. 종합 랭킹 4종 세로 막대 차트 (index.html dx-rank-grid 100% 동일!) */}
+      {/* 3. 종합 랭킹 4종 (PC/아이패드 가로 4열 1줄 · 딥블루 막대 — index.html 동일!) */}
       {/* ================================================================= */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <VerticalRankingChart
           title="최다 우승"
           sub="상위부·전체"
           items={rankUpperWins}
           unit="회"
-          barColor="bg-blue-700"
           selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
@@ -993,7 +1091,6 @@ export function ClubAnalyticsDashboard({
           title="최다 출석"
           items={rankAttend}
           unit="회"
-          barColor="bg-teal-600"
           selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
@@ -1001,7 +1098,6 @@ export function ClubAnalyticsDashboard({
           title="하위부 최다 우승"
           items={rankLowerWins}
           unit="회"
-          barColor="bg-indigo-600"
           selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
@@ -1009,7 +1105,6 @@ export function ClubAnalyticsDashboard({
           title="하위부 최다 준우승"
           items={rankLowerRunners}
           unit="회"
-          barColor="bg-slate-600"
           selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
@@ -1018,16 +1113,16 @@ export function ClubAnalyticsDashboard({
       {/* ================================================================= */}
       {/* 4. 선수별 기록 분석 (index.html 좌/우 2단 분할 100% 동일!) */}
       {/* ================================================================= */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-baseline justify-between gap-2">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm sm:text-base font-black text-slate-900">선수별 기록 분석</h3>
-          <span className="text-[11px] font-bold text-slate-400">
-            선수를 선택하면 상세 기록과 상대 전적이 표시됩니다
+          <span className="text-[11px] font-semibold text-slate-400">
+            선수를 선택하면 상세 기록이 표시됩니다
           </span>
         </div>
 
-        <div className="p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4 items-start">
-          {/* 좌측: 선수 검색 · 정렬 4종 · 목록 (모바일 퀵칩 + 접기/펼치기 지원) */}
+        <div className="p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-[290px_1fr] gap-4 items-start">
+          {/* 좌측: 선수 검색 · 정렬 4종 · 목록 */}
           <div className="space-y-2">
             {/* 모바일 퀵 칩 (상위 6명) */}
             <div className="flex lg:hidden gap-1.5 overflow-x-auto pb-1">
@@ -1040,7 +1135,7 @@ export function ClubAnalyticsDashboard({
                     onClick={() => selectPlayer(tp.name)}
                     className={`px-2.5 py-1 rounded-full text-xs font-black border shrink-0 inline-flex items-center gap-1 ${
                       isSel
-                        ? 'bg-blue-600 text-white border-blue-600'
+                        ? 'bg-blue-700 text-white border-blue-700'
                         : 'bg-white text-slate-700 border-slate-300'
                     }`}
                   >
@@ -1059,11 +1154,11 @@ export function ClubAnalyticsDashboard({
                 value={playerQuery}
                 onChange={(e) => setPlayerQuery(e.target.value)}
                 placeholder="선수 이름 검색"
-                className="w-full h-9 pl-8 pr-3 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-blue-600"
+                className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-300 text-xs font-semibold outline-none focus:border-blue-600"
               />
             </div>
 
-            <div className="grid grid-cols-4 bg-slate-100 border border-slate-200 rounded-xl p-0.5 gap-0.5">
+            <div className="grid grid-cols-4 bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
               {(
                 [
                   ['points', '점수순'],
@@ -1076,7 +1171,7 @@ export function ClubAnalyticsDashboard({
                   key={k}
                   type="button"
                   onClick={() => setSortMode(k)}
-                  className={`py-1.5 rounded-lg text-[11px] font-black transition ${
+                  className={`py-1.5 rounded-md text-[11px] font-extrabold transition ${
                     sortMode === k
                       ? 'bg-white text-blue-700 shadow-2xs'
                       : 'text-slate-500 hover:text-slate-800'
@@ -1087,7 +1182,6 @@ export function ClubAnalyticsDashboard({
               ))}
             </div>
 
-            {/* 모바일 목록 토글 */}
             <button
               type="button"
               onClick={() => setMobileListOpen((v) => !v)}
@@ -1104,15 +1198,19 @@ export function ClubAnalyticsDashboard({
               )}
             </button>
 
-            <div className={`${mobileListOpen ? 'block' : 'hidden'} lg:block border border-slate-200 rounded-xl overflow-hidden`}>
-              <div className="grid grid-cols-[28px_1fr_44px_38px_46px] gap-1 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-black text-slate-500">
+            <div
+              className={`${
+                mobileListOpen ? 'block' : 'hidden'
+              } lg:block border border-slate-200 rounded-xl overflow-hidden`}
+            >
+              <div className="grid grid-cols-[24px_1fr_42px_34px_46px] gap-1 px-2.5 py-2 bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-400">
                 <span>순위</span>
                 <span>선수</span>
                 <span className="text-right">점수</span>
                 <span className="text-right">출석</span>
                 <span className="text-right">승률</span>
               </div>
-              <div className="max-h-[460px] overflow-y-auto divide-y divide-slate-100">
+              <div className="max-h-[620px] overflow-y-auto divide-y divide-slate-100">
                 {sortedPlayerList.map((p, idx) => {
                   const isSel = p.name === selectedPlayer?.name;
                   return (
@@ -1120,8 +1218,10 @@ export function ClubAnalyticsDashboard({
                       key={p.name}
                       type="button"
                       onClick={() => selectPlayer(p.name)}
-                      className={`w-full grid grid-cols-[28px_1fr_44px_38px_46px] gap-1 items-center px-2.5 py-2 text-left text-xs transition ${
-                        isSel ? 'bg-blue-50 text-blue-900' : 'bg-white hover:bg-slate-50'
+                      className={`w-full grid grid-cols-[24px_1fr_42px_34px_46px] gap-1 items-center px-2.5 py-2 text-left text-xs transition border-l-[3px] ${
+                        isSel
+                          ? 'bg-blue-50/80 border-l-blue-700'
+                          : 'bg-white border-l-transparent hover:bg-slate-50'
                       }`}
                     >
                       <span
@@ -1131,10 +1231,10 @@ export function ClubAnalyticsDashboard({
                       >
                         {idx + 1}
                       </span>
-                      <span className="min-w-0 flex items-baseline gap-1 truncate">
+                      <span className="min-w-0 flex items-center gap-1 truncate">
                         <span className="font-black text-slate-900 truncate">{p.name}</span>
                         {p.grade && (
-                          <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
+                          <span className="text-[9.5px] font-bold px-1 py-0.2 rounded bg-slate-100 text-slate-500 shrink-0">
                             {p.grade}
                           </span>
                         )}
@@ -1142,18 +1242,18 @@ export function ClubAnalyticsDashboard({
                       <span className="text-right font-black text-slate-800 text-[11px]">
                         {p.totalPoints}점
                       </span>
-                      <span className="text-right font-bold text-slate-500 text-[11px]">
+                      <span className="text-right font-semibold text-slate-400 text-[11px]">
                         {p.attendCount}회
                       </span>
                       <span className="text-right">
                         <span
-                          className={`inline-block px-1 py-0.2 rounded text-[10px] font-black ${
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black ${
                             p.winRate >= 50
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-rose-50 text-rose-600'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          {p.winRate.toFixed(0)}%
+                          {p.winRate.toFixed(1)}%
                         </span>
                       </span>
                     </button>
@@ -1166,61 +1266,174 @@ export function ClubAnalyticsDashboard({
           {/* 우측: 선택한 선수의 상세 패널 */}
           {selectedPlayer ? (
             <div className="space-y-4 min-w-0">
-              {/* 1) 프로필 · 핵심 수치 */}
-              <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-blue-50/40 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-2">
-                    <h4 className="text-xl font-black text-slate-900">{selectedPlayer.name}</h4>
-                    {selectedPlayer.grade && (
-                      <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-black">
-                        {selectedPlayer.grade}
+              {/* 1) 프로필 · 3열 핵심 수치 · 하단 라이벌 요약 (스크린샷 100% 동일!) */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xl font-black text-slate-900">{selectedPlayer.name}</h4>
+                      {selectedPlayer.grade && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-extrabold">
+                          {selectedPlayer.grade}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-semibold text-slate-500 mt-1">
+                      정규 금요리그 출석{' '}
+                      <strong className="text-slate-900">{selectedPlayer.attendCount}회</strong> /{' '}
+                      {totalLeagues}회 (출석률{' '}
+                      <strong className="text-slate-900">
+                        {totalLeagues > 0
+                          ? ((selectedPlayer.attendCount / totalLeagues) * 100).toFixed(1)
+                          : '0.0'}
+                        %
+                      </strong>
+                      )
+                    </p>
+                  </div>
+
+                  {/* 우측 입상 알약 배지 */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                    {selectedPlayer.upperWins > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-100">
+                        상위/전체 우승 <strong>{selectedPlayer.upperWins}회</strong>
+                      </span>
+                    )}
+                    {selectedPlayer.upperRunners > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        상위 준우승 <strong>{selectedPlayer.upperRunners}회</strong>
+                      </span>
+                    )}
+                    {selectedPlayer.upperSemis > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        상위 4강 <strong>{selectedPlayer.upperSemis}회</strong>
+                      </span>
+                    )}
+                    {selectedPlayer.lowerWins > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-100">
+                        하위 우승 <strong>{selectedPlayer.lowerWins}회</strong>
+                      </span>
+                    )}
+                    {selectedPlayer.lowerRunners > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                        하위 준우승 <strong>{selectedPlayer.lowerRunners}회</strong>
                       </span>
                     )}
                   </div>
-                  <div className="text-xs font-extrabold text-slate-600">
-                    종합 <span className="text-base font-black text-blue-700">{selectedPlayer.totalPoints}점</span>
-                    <span className="mx-2 text-slate-300">|</span>
-                    출석 <span className="font-black text-slate-900">{selectedPlayer.attendCount}회</span>
+                </div>
+
+                {/* 3열 핵심 수치 (세로 구분선) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+                  <div className="pb-3 sm:pb-0 sm:pr-4">
+                    <div className="text-[11px] font-bold text-slate-400">통산 누적 승점</div>
+                    <div className="text-2xl sm:text-[26px] font-black text-slate-900 mt-1">
+                      {selectedPlayer.totalPoints}
+                      <span className="text-sm font-extrabold ml-0.5">점</span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500 mt-1">
+                      출석 대회당 평균{' '}
+                      <strong className="text-slate-700">
+                        {selectedPlayer.attendCount > 0
+                          ? (selectedPlayer.totalPoints / selectedPlayer.attendCount).toFixed(1)
+                          : '0.0'}
+                        점
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="py-3 sm:py-0 sm:px-4">
+                    <div className="text-[11px] font-bold text-slate-400">통산 매치 승률</div>
+                    <div className="text-2xl sm:text-[26px] font-black text-slate-900 mt-1">
+                      {selectedPlayer.winRate.toFixed(1)}%
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500 mt-1">
+                      총 {selectedPlayer.played}경기 중{' '}
+                      <strong className="text-slate-800">
+                        {selectedPlayer.wins}승 {selectedPlayer.losses}패
+                      </strong>
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-slate-400 mt-0.5">
+                      예선 {selectedPlayer.groupWins}승 · 본선 {selectedPlayer.bracketWins}승
+                    </div>
+                  </div>
+
+                  <div className="pt-3 sm:pt-0 sm:pl-4">
+                    <div className="text-[11px] font-bold text-slate-400">통산 세트 득실</div>
+                    <div
+                      className={`text-2xl sm:text-[26px] font-black mt-1 ${
+                        selectedPlayer.setsWon - selectedPlayer.setsLost >= 0
+                          ? 'text-emerald-700'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      {selectedPlayer.setsWon - selectedPlayer.setsLost >= 0 ? '+' : ''}
+                      {selectedPlayer.setsWon - selectedPlayer.setsLost}
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500 mt-1">
+                      {selectedPlayer.setsWon}득 / {selectedPlayer.setsLost}실 (득실률{' '}
+                      <strong className="text-slate-700">
+                        {selectedPlayer.setWinRate.toFixed(1)}%
+                      </strong>
+                      )
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div className="bg-white rounded-xl border border-slate-200 p-2.5">
-                    <div className="text-[10px] font-bold text-slate-400">전체 전적 (승률)</div>
-                    <div className="text-sm font-black text-slate-900 mt-0.5">
-                      {selectedPlayer.wins}승 {selectedPlayer.losses}패{' '}
-                      <span className="text-blue-700">({selectedPlayer.winRate.toFixed(1)}%)</span>
+                {/* 하단 라이벌 요약 박스 (index.html 동일!) */}
+                {rivalSummary && (
+                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div>
+                      <div className="text-[10.5px] font-bold text-slate-400">최다 대결 상대</div>
+                      <div className="font-black text-slate-900 mt-0.5">
+                        {rivalSummary.mostPlayed
+                          ? `${rivalSummary.mostPlayed.oppName} (${rivalSummary.mostPlayed.played}전 ${rivalSummary.mostPlayed.wins}승 ${rivalSummary.mostPlayed.losses}패)`
+                          : '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10.5px] font-bold text-slate-400">최다 동반 대회</div>
+                      <div className="font-black text-slate-900 mt-0.5">
+                        {rivalSummary.mostCoAttend
+                          ? `${rivalSummary.mostCoAttend.oppName} (${rivalSummary.mostCoAttend.coAttend}회)`
+                          : '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10.5px] font-bold text-slate-400">
+                        강세 상대 (2전 이상 중 승률 최고)
+                      </div>
+                      <div className="font-black text-blue-700 mt-0.5">
+                        {rivalSummary.strongest
+                          ? `${rivalSummary.strongest.oppName} (${Math.round(
+                              (rivalSummary.strongest.wins / rivalSummary.strongest.played) * 100
+                            )}%)`
+                          : '-'}
+                      </div>
+                    </div>
+                    <div className="sm:col-span-3 pt-1.5 border-t border-slate-200/70">
+                      <div className="text-[10.5px] font-bold text-slate-400">
+                        열세 상대 (2전 이상 중 승률 최저)
+                      </div>
+                      <div className="font-black text-rose-600 mt-0.5">
+                        {rivalSummary.weakest
+                          ? `${rivalSummary.weakest.oppName} (${Math.round(
+                              (rivalSummary.weakest.wins / rivalSummary.weakest.played) * 100
+                            )}%)`
+                          : '-'}
+                      </div>
                     </div>
                   </div>
-                  <div className="bg-white rounded-xl border border-slate-200 p-2.5">
-                    <div className="text-[10px] font-bold text-slate-400">세트 득실 (득실률)</div>
-                    <div className="text-sm font-black text-slate-900 mt-0.5">
-                      {selectedPlayer.setsWon - selectedPlayer.setsLost >= 0 ? '+' : ''}
-                      {selectedPlayer.setsWon - selectedPlayer.setsLost}{' '}
-                      <span className="text-slate-500 text-xs">({selectedPlayer.setWinRate.toFixed(1)}%)</span>
-                    </div>
-                  </div>
-                  <div className="bg-white rounded-xl border border-slate-200 p-2.5">
-                    <div className="text-[10px] font-bold text-slate-400">상위부 입상</div>
-                    <div className="text-xs font-black text-amber-700 mt-1">
-                      🏆 {selectedPlayer.upperWins} · 🥈 {selectedPlayer.upperRunners} · 🥉 {selectedPlayer.upperSemis}
-                    </div>
-                  </div>
-                  <div className="bg-white rounded-xl border border-slate-200 p-2.5">
-                    <div className="text-[10px] font-bold text-slate-400">하위부 입상</div>
-                    <div className="text-xs font-black text-indigo-700 mt-1">
-                      🏆 {selectedPlayer.lowerWins} · 🥈 {selectedPlayer.lowerRunners}
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
 
-              {/* 2) 차트 2종 (대회별 점수와 누적 추이 / 주요 상대별 전적) */}
+              {/* 2) 차트 2종 나란히 */}
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
                 {/* 좌: 대회별 점수와 누적 추이 + 6각 능력치 */}
                 <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <h5 className="text-xs font-black text-slate-900">대회별 점수와 누적 추이</h5>
+                    <h5 className="text-xs sm:text-[13px] font-black text-slate-900">
+                      대회별 점수와 누적 추이
+                    </h5>
                     <div className="inline-flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
                       {(
                         [
@@ -1245,7 +1458,7 @@ export function ClubAnalyticsDashboard({
                       ))}
                     </div>
                   </div>
-                  <div className="p-3">
+                  <div className="p-2.5">
                     {scoreChartType === 'radar' ? (
                       <HexRadarChart
                         values={radarValues}
@@ -1257,10 +1470,12 @@ export function ClubAnalyticsDashboard({
                   </div>
                 </div>
 
-                {/* 우: 주요 상대별 전적 (상위 12명) */}
+                {/* 우: 주요 상대별 전적 (파랑 승리 + 빨강 패배 스택 바 + 눈금 축) */}
                 <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <h5 className="text-xs font-black text-slate-900">주요 상대별 전적</h5>
+                    <h5 className="text-xs sm:text-[13px] font-black text-slate-900">
+                      주요 상대별 전적
+                    </h5>
                     <div className="inline-flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
                       <button
                         type="button"
@@ -1286,70 +1501,109 @@ export function ClubAnalyticsDashboard({
                       </button>
                     </div>
                   </div>
-                  <div className="p-3 space-y-1.5 max-h-64 overflow-y-auto">
+
+                  <div className="p-3">
+                    {/* 범례 */}
+                    <div className="flex items-center justify-center gap-4 text-[10.5px] font-bold text-slate-500 mb-2.5">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-blue-700 inline-block" /> 승리 (승)
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" /> 패배 (패)
+                      </span>
+                    </div>
+
                     {top12Opponents.length === 0 ? (
                       <div className="h-48 flex items-center justify-center text-xs font-bold text-slate-400">
                         맞대결 기록이 없습니다.
                       </div>
                     ) : (
-                      top12Opponents.map((o) => {
-                        const wr = o.played > 0 ? Math.round((o.wins / o.played) * 100) : 0;
-                        const maxPlayed = Math.max(...top12Opponents.map((x) => x.played), 1);
-                        const winW = oppChartType === 'winRateBar' ? wr : Math.round((o.wins / maxPlayed) * 100);
-                        const loseW = oppChartType === 'winRateBar' ? 100 - wr : Math.round((o.losses / maxPlayed) * 100);
-                        return (
-                          <button
-                            key={o.oppName}
-                            type="button"
-                            onClick={() =>
-                              setExpandedOppName((prev) => (prev === o.oppName ? null : o.oppName))
-                            }
-                            className="w-full flex items-center gap-2 text-left text-[11px] hover:bg-slate-50 rounded-md px-1 py-0.5 transition"
-                          >
-                            <span className="w-16 font-black text-slate-800 truncate shrink-0">
-                              {o.oppName}
-                            </span>
-                            <div className="flex-1 h-3.5 bg-slate-100 rounded-full overflow-hidden flex">
-                              {winW > 0 && (
-                                <div className="bg-blue-600 h-full" style={{ width: `${winW}%` }} />
-                              )}
-                              {loseW > 0 && (
-                                <div className="bg-rose-400 h-full" style={{ width: `${loseW}%` }} />
-                              )}
-                            </div>
-                            <span className="w-20 text-right font-extrabold text-slate-600 shrink-0">
-                              {oppChartType === 'winRateBar'
-                                ? `${wr}% (${o.wins}-${o.losses})`
-                                : `${o.wins}승 ${o.losses}패`}
-                            </span>
-                          </button>
-                        );
-                      })
+                      <div className="space-y-1.5">
+                        {top12Opponents.map((o) => {
+                          const wr = o.played > 0 ? Math.round((o.wins / o.played) * 100) : 0;
+                          const winPct =
+                            oppChartType === 'winRateBar'
+                              ? wr
+                              : Math.round((o.wins / oppAxisMax) * 100);
+                          const losePct =
+                            oppChartType === 'winRateBar'
+                              ? 100 - wr
+                              : Math.round((o.losses / oppAxisMax) * 100);
+                          return (
+                            <button
+                              key={o.oppName}
+                              type="button"
+                              onClick={() =>
+                                setExpandedOppName((prev) => (prev === o.oppName ? null : o.oppName))
+                              }
+                              className="w-full flex items-center gap-2 text-left text-[11px] hover:bg-slate-50 rounded px-1 py-0.5 transition"
+                              title={`${o.oppName}: ${o.wins}승 ${o.losses}패 (${wr}%) — 클릭 시 맞대결 기록 보기`}
+                            >
+                              <span className="w-12 text-right font-bold text-slate-700 truncate shrink-0">
+                                {o.oppName}
+                              </span>
+                              <div className="flex-1 h-3.5 bg-slate-50 rounded-sm overflow-hidden flex border border-slate-100">
+                                {winPct > 0 && (
+                                  <div
+                                    className="bg-blue-700 h-full transition-all"
+                                    style={{ width: `${winPct}%` }}
+                                  />
+                                )}
+                                {losePct > 0 && (
+                                  <div
+                                    className="bg-red-600 h-full transition-all"
+                                    style={{ width: `${losePct}%` }}
+                                  />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+
+                        {/* 하단 X축 눈금 */}
+                        <div className="flex items-center gap-2 pt-1 text-[9.5px] font-bold text-slate-400">
+                          <span className="w-12 shrink-0" />
+                          <div className="flex-1 flex justify-between border-t border-slate-200 pt-1">
+                            {oppChartType === 'winRateBar' ? (
+                              <>
+                                <span>0%</span>
+                                <span>50%</span>
+                                <span>100%</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>0</span>
+                                <span>{Math.round(oppAxisMax / 3)}</span>
+                                <span>{Math.round((oppAxisMax * 2) / 3)}</span>
+                                <span>{oppAxisMax}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-[10px] font-semibold text-slate-400 text-center pt-0.5">
+                          맞대결이 많은 상위 12명 기준 · 막대를 누르면 맞대결 기록이 표시됩니다.
+                        </p>
+                      </div>
                     )}
-                    <p className="text-[10px] font-bold text-slate-400 pt-1">
-                      맞대결 상위 12명 · 막대를 누르면 아래에 상세 경기 기록이 열립니다.
-                    </p>
                   </div>
                 </div>
               </div>
 
-              {/* 3) 상대 선수별 상세 전적 (행 클릭 시 맞대결 기록 펼침!) */}
+              {/* 3) 상대 선수별 상세 전적 (부수 배지 · 파랑승-빨강패 · 득실(득/실) · 미니 프로그레스 바!) */}
               <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                <div className="px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h5 className="text-xs font-black text-slate-900">
-                      상대 선수별 상세 전적{' '}
-                      <span className="text-[11px] font-bold text-slate-400">
-                        행을 클릭하면 날짜별 맞대결 스코어가 열립니다
-                      </span>
-                    </h5>
-                  </div>
+                <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <h5 className="text-xs sm:text-[13px] font-black text-slate-900">
+                    상대 선수별 상세 전적{' '}
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      행을 선택하면 맞대결 기록이 열립니다
+                    </span>
+                  </h5>
                   <input
                     type="search"
                     value={oppFilter}
                     onChange={(e) => setOppFilter(e.target.value)}
                     placeholder="상대 이름 필터"
-                    className="h-8 px-2.5 rounded-lg border border-slate-300 text-xs font-bold w-36 outline-none focus:border-blue-600"
+                    className="h-8 px-2.5 rounded-lg border border-slate-300 text-xs font-semibold w-36 outline-none focus:border-blue-600"
                   />
                 </div>
 
@@ -1382,7 +1636,7 @@ export function ClubAnalyticsDashboard({
                             </span>
                             <span
                               className={`font-black ${
-                                m.isWin ? 'text-blue-700' : 'text-rose-600'
+                                m.isWin ? 'text-blue-700' : 'text-red-600'
                               }`}
                             >
                               {m.myScore}:{m.opScore} ({m.isWin ? '승' : '패'})
@@ -1393,16 +1647,16 @@ export function ClubAnalyticsDashboard({
                   </div>
                 )}
 
-                <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                <div className="overflow-x-auto max-h-80 overflow-y-auto">
                   <table className="w-full text-xs border-collapse">
-                    <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px]">
+                    <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-400 text-[11px]">
                       <tr>
-                        <th className="py-2 px-3 text-left font-black">상대 선수</th>
-                        <th className="py-2 px-2 text-center font-black">함께 참가</th>
-                        <th className="py-2 px-2 text-center font-black">맞대결</th>
-                        <th className="py-2 px-2 text-center font-black">전적</th>
-                        <th className="py-2 px-2 text-center font-black">세트 득실</th>
-                        <th className="py-2 px-3 text-right font-black">상대 승률</th>
+                        <th className="py-2.5 px-3.5 text-left font-bold">상대 선수</th>
+                        <th className="py-2.5 px-2 text-center font-bold">함께 참가한 대회</th>
+                        <th className="py-2.5 px-2 text-center font-bold">맞대결</th>
+                        <th className="py-2.5 px-2 text-center font-bold">전적</th>
+                        <th className="py-2.5 px-2 text-center font-bold">세트 득실</th>
+                        <th className="py-2.5 px-3.5 text-right font-bold">상대 승률</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1424,40 +1678,58 @@ export function ClubAnalyticsDashboard({
                                 setExpandedOppName((prev) => (prev === o.oppName ? null : o.oppName))
                               }
                               className={`cursor-pointer transition ${
-                                isOpen ? 'bg-blue-50' : 'hover:bg-slate-50'
+                                isOpen ? 'bg-blue-50/70' : 'hover:bg-slate-50'
                               }`}
                             >
-                              <td className="py-2 px-3 font-black text-slate-900">{o.oppName}</td>
-                              <td className="py-2 px-2 text-center font-bold text-slate-500">
+                              <td className="py-2.5 px-3.5 whitespace-nowrap">
+                                <span className="font-black text-slate-900">{o.oppName}</span>
+                                {o.oppGrade && (
+                                  <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                                    {o.oppGrade}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-bold text-slate-700 whitespace-nowrap">
                                 {o.coAttend}회
                               </td>
-                              <td className="py-2 px-2 text-center font-bold text-slate-700">
+                              <td className="py-2.5 px-2 text-center font-bold text-slate-700 whitespace-nowrap">
                                 {o.played}전
                               </td>
-                              <td className="py-2 px-2 text-center font-black text-slate-800">
-                                {o.wins}승 {o.losses}패
+                              <td className="py-2.5 px-2 text-center font-black whitespace-nowrap">
+                                <span className="text-blue-700">{o.wins}승</span>
+                                <span className="mx-1 text-slate-300">-</span>
+                                <span className="text-red-600">{o.losses}패</span>
                               </td>
-                              <td
-                                className={`py-2 px-2 text-center font-black ${
-                                  diff > 0
-                                    ? 'text-blue-700'
-                                    : diff < 0
-                                    ? 'text-rose-600'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {diff >= 0 ? `+${diff}` : diff}
-                              </td>
-                              <td className="py-2 px-3 text-right">
+                              <td className="py-2.5 px-2 text-center whitespace-nowrap">
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
-                                    wr >= 50
-                                      ? 'bg-blue-100 text-blue-800'
-                                      : 'bg-rose-50 text-rose-600'
+                                  className={`font-black ${
+                                    diff > 0
+                                      ? 'text-emerald-700'
+                                      : diff < 0
+                                      ? 'text-red-600'
+                                      : 'text-slate-500'
                                   }`}
                                 >
-                                  {wr}%
+                                  {diff >= 0 ? `+${diff}` : diff}
                                 </span>
+                                <span className="text-[11px] font-semibold text-slate-400 ml-1">
+                                  ({o.setsWon}/{o.setsLost})
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-2 justify-end">
+                                  <div className="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden hidden sm:block">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        wr >= 50 ? 'bg-blue-700' : 'bg-slate-400'
+                                      }`}
+                                      style={{ width: `${wr}%` }}
+                                    />
+                                  </div>
+                                  <span className="font-black text-slate-800 w-8 text-right">
+                                    {wr}%
+                                  </span>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1477,11 +1749,11 @@ export function ClubAnalyticsDashboard({
       </div>
 
       {/* ================================================================= */}
-      {/* 5. 하단 1:1 상대 전적 비교 (index.html h2h-box 100% 동일!) */}
+      {/* 5. 하단 1:1 상대 전적 비교 (index.html 동일) */}
       {/* ================================================================= */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-1.5">
-          <Swords className="w-4 h-4 text-indigo-600" />
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-1.5">
+          <Swords className="w-4 h-4 text-blue-700" />
           <h3 className="text-sm sm:text-base font-black text-slate-900">1:1 상대 전적 비교</h3>
         </div>
         <div className="p-4 space-y-4">
@@ -1524,23 +1796,21 @@ export function ClubAnalyticsDashboard({
                     {h2hA} {h2hSummary.aWins}승
                   </span>
                   <span className="text-slate-300">:</span>
-                  <span className="text-rose-600">
+                  <span className="text-red-600">
                     {h2hSummary.bWins}승 {h2hB}
                   </span>
                 </div>
                 {h2hSummary.total > 0 && (
                   <div className="max-w-md mx-auto h-3 rounded-full bg-slate-200 overflow-hidden flex">
                     <div
-                      className="bg-blue-600 h-full"
+                      className="bg-blue-700 h-full"
                       style={{
                         width: `${Math.round(
                           (h2hSummary.aWins / Math.max(h2hSummary.aWins + h2hSummary.bWins, 1)) * 100
                         )}%`,
                       }}
                     />
-                    <div
-                      className="bg-rose-500 h-full flex-1"
-                    />
+                    <div className="bg-red-600 h-full flex-1" />
                   </div>
                 )}
               </div>
@@ -1560,7 +1830,7 @@ export function ClubAnalyticsDashboard({
                           {h2hA} {r.sa}
                         </span>
                         <span className="mx-1 text-slate-300">:</span>
-                        <span className={r.sb > r.sa ? 'text-rose-600' : 'text-slate-500'}>
+                        <span className={r.sb > r.sa ? 'text-red-600' : 'text-slate-500'}>
                           {r.sb} {h2hB}
                         </span>
                       </span>
