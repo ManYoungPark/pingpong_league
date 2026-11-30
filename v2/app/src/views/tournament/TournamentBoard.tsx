@@ -16,6 +16,7 @@ import {
   BarChart3,
   Lock,
   Unlock,
+  Printer,
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
 import { parseTournamentExcel } from '../../core/excelParser';
@@ -40,6 +41,7 @@ import { BracketRoundCards } from '../../components/tournament/BracketRoundCards
 import { GroupLeagueCard } from '../../components/tournament/GroupLeagueCard';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
+import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { BracketTreeView } from './BracketTreeView';
 
 const DEFAULT_DATASET = rawDataset as DaejeonTournamentDataset;
@@ -97,6 +99,7 @@ export function TournamentBoard() {
   const [pinInput, setPinInput] = useState<string>('');
   const [pinError, setPinError] = useState<string>('');
   const [dashboardOpen, setDashboardOpen] = useState<boolean>(false);
+  const [printOpen, setPrintOpen] = useState<boolean>(false);
 
   // 실시간 동기화 방 ID (기본 대전협회장배는 고정 방 ID, 업로드 엑셀은 파일명 기반)
   const roomId = useMemo(() => {
@@ -571,6 +574,15 @@ export function TournamentBoard() {
                 <BarChart3 className="w-3.5 h-3.5" /> 현황·엑셀
               </button>
 
+              {/* 🖨️ 오프라인 하드카피 인쇄 센터 & 비상 백업 */}
+              <button
+                onClick={() => setPrintOpen(true)}
+                className="inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
+                title="예선 조별 기록지, 본선 벽보 대진표, 동호회 체크인부, 체육관 QR 포스터 인쇄 및 JSON 백업"
+              >
+                <Printer className="w-3.5 h-3.5" /> 인쇄
+              </button>
+
               {isHost && (
                 <>
                   <input
@@ -917,6 +929,17 @@ export function TournamentBoard() {
             setSelectedRoundIdx(0);
           }
         }}
+      />
+
+      {/* 오프라인 하드카피 인쇄 센터 & JSON 백업/복원 모달 */}
+      <PrintCenterModal
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        dataset={dataset}
+        currentDiv={currentDiv}
+        groupScoresByDiv={groupScoresByDiv}
+        bracketScoresByDiv={bracketScoresByDiv}
+        onRestoreBackup={(gScores, bScores) => commitFullScores(gScores, bScores)}
       />
 
       {/* 진행자(PIN) 인증 모달 */}
