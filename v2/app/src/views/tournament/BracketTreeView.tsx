@@ -60,8 +60,8 @@ export function BracketTreeView({
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     if (isMobile) return r1Count >= 64 ? 0.65 : 0.8;
     const containerW = scrollRef.current?.clientWidth
-      ? scrollRef.current.clientWidth - 34
-      : Math.min(typeof window !== 'undefined' ? window.innerWidth - 64 : 1200, 1214);
+      ? scrollRef.current.clientWidth - 42
+      : Math.min(typeof window !== 'undefined' ? window.innerWidth - 72 : 1200, 1206);
     if (r1Count <= 32 && canvasW > 0) {
       return Math.min(1, Math.max(0.45, Math.floor((containerW / canvasW) * 100) / 100));
     }
