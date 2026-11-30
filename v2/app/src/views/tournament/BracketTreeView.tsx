@@ -619,14 +619,13 @@ export function BracketTreeView({
                       // 다음 라운드 카드의 상단 슬롯(-18) / 하단 슬롯(+18)으로 정확히 연결
                       const yNextTop = yMid - 18;
                       const yNextBot = yMid + 18;
-                      const xStub = x1 + CONN_W * 0.35;
 
                       return (
                         <g key={`conn-${rIdx}-${nextIdx}-${isHighlightPass ? 'h' : 'b'}`}>
-                          {/* 탈락자 점선 (기본 패스에서만 렌더링: 떨어진 쪽에서 승자 선으로 점선 합류) */}
+                          {/* 탈락자 점선 (승자 선과 동일한 단일 수직 레일 xMid에 정렬!) */}
                           {!isHighlightPass && yTopLose !== null && (
                             <path
-                              d={`M ${x1} ${yTopLose} H ${xStub} V ${yTopStart}`}
+                              d={`M ${x1} ${yTopLose} H ${xMid} V ${yTopStart}`}
                               fill="none"
                               stroke="#94a3b8"
                               strokeWidth={1.6}
@@ -635,7 +634,7 @@ export function BracketTreeView({
                           )}
                           {!isHighlightPass && yBotLose !== null && (
                             <path
-                              d={`M ${x1} ${yBotLose} H ${xStub} V ${yBotStart}`}
+                              d={`M ${x1} ${yBotLose} H ${xMid} V ${yBotStart}`}
                               fill="none"
                               stroke="#94a3b8"
                               strokeWidth={1.6}
@@ -667,7 +666,7 @@ export function BracketTreeView({
                     });
                   })}
 
-                  {/* Final -> Champion connector (우승 실선 + 준우승 점선) */}
+                  {/* Final -> Champion connector (우승 실선 + 준우승 점선 단일 레일 fxMid 정렬) */}
                   {(() => {
                     const finalMatch = rounds[finalRoundIdx]?.matches[0];
                     const fExitY = getWinnerExitY(finalMatch, finalCenterY);
@@ -675,13 +674,12 @@ export function BracketTreeView({
                     const fStyle = getLineStyle(championId);
                     const fIsHl = fStyle.priority >= 2;
                     const fx1 = getColX(finalRoundIdx) + CARD_W;
-                    const fxStub = fx1 + CONN_W * 0.35;
                     const fxMid = fx1 + CONN_W / 2;
                     return (
                       <g>
                         {!isHighlightPass && fLoseY !== null && (
                           <path
-                            d={`M ${fx1} ${fLoseY} H ${fxStub} V ${fExitY}`}
+                            d={`M ${fx1} ${fLoseY} H ${fxMid} V ${fExitY}`}
                             fill="none"
                             stroke="#94a3b8"
                             strokeWidth={1.6}
@@ -807,7 +805,7 @@ export function BracketTreeView({
                           key={idx}
                           onMouseEnter={() => entryId && setHoveredEntryId(entryId)}
                           onMouseLeave={() => setHoveredEntryId(null)}
-                          className={`px-2.5 h-[36px] flex items-center justify-between gap-1.5 border-l-4 transition ${
+                          className={`px-2.5 flex-1 flex items-center justify-between gap-1.5 border-l-4 transition ${
                             idx === 0 ? 'border-b border-b-slate-300' : ''
                           } ${
                             isTrackedRow
