@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/core/portalcontext.tsx","./src/core/demodata.ts","./src/core/supabase.ts","./src/core/types.ts","./src/views/admin/adminconsole.tsx","./src/views/desktop/desktopportal.tsx","./src/views/mobile/mobileportal.tsx","./src/views/tv/tvscoreboard.tsx"],"version":"5.9.3"}
