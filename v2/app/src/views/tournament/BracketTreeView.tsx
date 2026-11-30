@@ -727,18 +727,14 @@ export function BracketTreeView({
                       width: `${CARD_W}px`,
                       height: `${CARD_H}px`,
                     }}
-                    className={`rounded-xl border-2 bg-white shadow-sm flex flex-col justify-between overflow-hidden transition ${
+                    className={`rounded-[3px] border bg-white shadow-xs flex flex-col justify-between overflow-hidden transition ${
                       canInput ? 'cursor-pointer hover:shadow-md' : ''
                     } ${
                       isTrackedCard
                         ? 'border-rose-500 ring-2 ring-rose-200'
                         : isChampCard
-                        ? 'border-amber-500 ring-2 ring-amber-100'
-                        : m.winner
-                        ? 'border-blue-300'
-                        : isByeMatch
-                        ? 'border-slate-200 bg-slate-50'
-                        : 'border-slate-200'
+                        ? 'border-amber-500 ring-1 ring-amber-200'
+                        : 'border-slate-300'
                     }`}
                   >
                     {[
@@ -758,20 +754,22 @@ export function BracketTreeView({
                           key={idx}
                           onMouseEnter={() => entryId && setHoveredEntryId(entryId)}
                           onMouseLeave={() => setHoveredEntryId(null)}
-                          className={`px-2.5 h-[35px] flex items-center justify-between gap-1.5 transition ${
-                            idx === 0 ? 'border-b border-slate-100' : ''
+                          className={`px-2.5 h-[36px] flex items-center justify-between gap-1.5 border-l-4 transition ${
+                            idx === 0 ? 'border-b border-b-slate-300' : ''
                           } ${
                             isTrackedRow
-                              ? 'bg-rose-100/90'
+                              ? 'bg-rose-100 border-l-rose-600'
                               : isOpponentOfTracked
-                              ? 'bg-purple-50/90'
+                              ? 'bg-purple-100/80 border-l-purple-600'
                               : isChampRow
-                              ? 'bg-amber-50'
+                              ? 'bg-amber-100/90 border-l-amber-500'
                               : row.isWin
-                              ? 'bg-blue-50/90'
+                              ? 'bg-blue-100/80 border-l-blue-600'
                               : isLost
-                              ? 'bg-slate-200/75'
-                              : ''
+                              ? 'bg-slate-200/75 border-l-transparent'
+                              : row.slot.isBye
+                              ? 'bg-slate-50 border-l-transparent'
+                              : 'bg-white border-l-transparent'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
@@ -848,7 +846,7 @@ export function BracketTreeView({
                 width: '190px',
                 height: '80px',
               }}
-              className={`rounded-2xl border-2 flex flex-col items-center justify-center p-2.5 text-center shadow-sm ${
+              className={`rounded-[3px] border-2 flex flex-col items-center justify-center p-2.5 text-center shadow-sm ${
                 champion?.entry
                   ? 'bg-gradient-to-br from-amber-400 to-yellow-300 border-amber-500 text-slate-950'
                   : 'bg-white border-dashed border-slate-300 text-slate-400'
