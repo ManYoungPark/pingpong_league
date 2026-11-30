@@ -127,7 +127,9 @@ export function ClubMemberManagerModal({
                 : 'bg-transparent text-slate-500 border-transparent hover:text-slate-700'
             }`}
           >
-            <span>⏸️ 쉬는 회원 (출장/휴면)</span>
+            <span>
+              ⏸️ 쉬는 회원<span className="hidden sm:inline"> (출장/휴면)</span>
+            </span>
             <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black">
               {inactiveList.length}
             </span>

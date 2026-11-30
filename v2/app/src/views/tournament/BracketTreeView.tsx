@@ -72,10 +72,15 @@ export function BracketTreeView({
 
   const computeFitZoom = (canvasW: number) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    if (isMobile) return r1Count >= 64 ? 0.65 : 0.78;
     const containerW = scrollRef.current?.clientWidth
-      ? scrollRef.current.clientWidth - 42
-      : Math.min(typeof window !== 'undefined' ? window.innerWidth - 72 : 1200, 1206);
+      ? scrollRef.current.clientWidth - (isMobile ? 20 : 42)
+      : Math.min(typeof window !== 'undefined' ? window.innerWidth - (isMobile ? 36 : 72) : 1200, 1206);
+    if (isMobile) {
+      if (isCompactMode && canvasW > 0) {
+        return Math.min(0.92, Math.max(0.45, Math.floor((containerW / canvasW) * 100) / 100));
+      }
+      return r1Count >= 64 ? 0.65 : 0.78;
+    }
     if (r1Count <= 32 && canvasW > 0) {
       return Math.min(1, Math.max(0.45, Math.floor((containerW / canvasW) * 100) / 100));
     }

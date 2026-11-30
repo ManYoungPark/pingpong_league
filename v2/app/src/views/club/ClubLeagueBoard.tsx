@@ -496,8 +496,8 @@ export function ClubLeagueBoard() {
 
         <div className="text-center text-sm font-black text-slate-800">🏆 본선 토너먼트</div>
 
-        {/* 좌: 상위 토너먼트 (좌→우) | 우: 하위 토너먼트 (우→좌 미러링) — 두 CHAMPION이 중앙에서 대칭! */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start">
+        {/* 좌: 상위 토너먼트 (좌→우) | 우: 하위 토너먼트 (우→좌 미러링) — 아이패드 가로(lg:1024px+)부터 2단 대칭! */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
           <BracketTreeView
             rounds={splitBrackets.upper.rounds}
             champion={splitBrackets.upper.champion}
@@ -1020,27 +1020,28 @@ export function ClubLeagueBoard() {
 
   return (
     <div className="min-h-screen bg-slate-100 pb-16">
-      {/* Header */}
-      <header className="md:sticky md:top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
+      {/* Header (모바일 2줄 컴팩트 · 아이패드/PC 1줄) */}
+      <header className="md:sticky md:top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-4 py-2 sm:py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             <Link
               to="/"
-              className="h-9 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black inline-flex items-center gap-1"
+              className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 shrink-0"
               title="오픈대회 보드로 돌아가기"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> 오픈대회
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">오픈대회</span>
             </Link>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-base md:text-lg font-black text-slate-900">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h1 className="text-sm sm:text-base md:text-lg font-black text-slate-900 truncate">
                   🏠 {clubName}
                 </h1>
-                <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                <span className="text-[10px] sm:text-[11px] font-black px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
                   {leagueTitle} · {matchDate}
                 </span>
                 <span
-                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                  className={`text-[10px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-full border inline-flex items-center gap-1 whitespace-nowrap ${
                     dbConnected
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-slate-100 text-slate-500 border-slate-200'
@@ -1051,10 +1052,10 @@ export function ClubLeagueBoard() {
                       liveStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
                     }`}
                   />
-                  {dbConnected ? 'DB 연동' : '로컬'}
+                  {dbConnected ? 'DB' : '로컬'}
                 </span>
               </div>
-              <div className="text-[11px] font-semibold text-slate-500">
+              <div className="hidden sm:block text-[11px] font-semibold text-slate-500">
                 동호회 전용 자체 부수 · 출석 체크 · 부수 균등 조편성 · 상위부/하위부 분할 본선
               </div>
             </div>
@@ -1064,17 +1065,20 @@ export function ClubLeagueBoard() {
             <button
               type="button"
               onClick={() => setMemberModalOpen(true)}
-              className="h-9 px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-black inline-flex items-center gap-1 shadow-2xs transition"
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 shadow-2xs transition"
               title="회원 추가·삭제 및 자체 부수(1~7부·선수부·희망부) 관리"
             >
-              <Users className="w-3.5 h-3.5" /> 회원·부수 관리
+              <Users className="w-3.5 h-3.5" />
+              <span className="sm:hidden">회원·부수</span>
+              <span className="hidden sm:inline">회원·부수 관리</span>
             </button>
             {isOfficer ? (
               <button
                 onClick={logoutOfficer}
-                className="h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1 shadow-sm"
+                className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 shadow-sm"
               >
-                <Unlock className="w-3.5 h-3.5" /> {officerRole} 모드
+                <Unlock className="w-3.5 h-3.5" /> {officerRole}
+                <span className="hidden sm:inline"> 모드</span>
               </button>
             ) : (
               <button
@@ -1083,20 +1087,24 @@ export function ClubLeagueBoard() {
                   setPinError('');
                   setPinModalOpen(true);
                 }}
-                className="h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-extrabold inline-flex items-center gap-1"
+                className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1"
               >
-                <Lock className="w-3.5 h-3.5" /> 관전 전용 (임원 인증)
+                <Lock className="w-3.5 h-3.5" />
+                <span className="sm:hidden">임원 인증</span>
+                <span className="hidden sm:inline">관전 전용 (임원 인증)</span>
               </button>
             )}
             <button
               onClick={() => setDashboardOpen(true)}
-              className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-1"
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black inline-flex items-center gap-1"
             >
-              <BarChart3 className="w-3.5 h-3.5 text-amber-400" /> 통계·대시보드
+              <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+              <span className="sm:hidden">통계</span>
+              <span className="hidden sm:inline">통계·대시보드</span>
             </button>
             <button
               onClick={() => setPrintOpen(true)}
-              className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1"
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-black inline-flex items-center gap-1"
             >
               <Printer className="w-3.5 h-3.5" /> 인쇄
             </button>
@@ -1104,7 +1112,7 @@ export function ClubLeagueBoard() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 pt-4 space-y-4">
+      <main className="max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 sm:pt-4 space-y-3 sm:space-y-4">
         {/* 4대 탭: [출석·조편성] [예선 조별리그] [상/하위부 본선] [동호회 대시보드] */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
           <button

@@ -102,26 +102,26 @@ export function ClubRoundRobinMatrix({
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-600">
-              <th className="py-2 px-2.5 text-left font-black min-w-[84px] border-r border-slate-200 sticky left-0 bg-slate-100 z-10">
+              <th className="py-2 px-2 sm:px-2.5 text-left font-black min-w-[72px] sm:min-w-[84px] border-r border-slate-200 sticky left-0 bg-slate-100 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
                 선수
               </th>
               {group.entries.map((col) => (
                 <th
                   key={`col-${col.id}`}
-                  className="py-2 px-1 text-center font-black min-w-[44px] border-r border-slate-200"
+                  className="py-2 px-0.5 sm:px-1 text-center font-black min-w-[38px] sm:min-w-[44px] border-r border-slate-200"
                 >
-                  <div className="text-[11px] text-slate-900 truncate max-w-[56px] mx-auto">
+                  <div className="text-[11px] text-slate-900 truncate max-w-[48px] sm:max-w-[56px] mx-auto">
                     {col.name}
                   </div>
                 </th>
               ))}
-              <th className="py-2 px-2 text-center font-black min-w-[48px] border-r border-slate-200 bg-slate-50">
+              <th className="py-2 px-1.5 sm:px-2 text-center font-black min-w-[44px] sm:min-w-[48px] border-r border-slate-200 bg-slate-50">
                 승패
               </th>
-              <th className="py-2 px-1.5 text-center font-black min-w-[38px] border-r border-slate-200 bg-slate-50">
+              <th className="py-2 px-1 sm:px-1.5 text-center font-black min-w-[34px] sm:min-w-[38px] border-r border-slate-200 bg-slate-50">
                 득실
               </th>
-              <th className="py-2 px-2 text-center font-black min-w-[58px] bg-slate-50">순위</th>
+              <th className="py-2 px-1.5 sm:px-2 text-center font-black min-w-[52px] sm:min-w-[58px] bg-slate-50">순위</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -134,7 +134,7 @@ export function ClubRoundRobinMatrix({
               return (
                 <tr key={`row-${rowEntry.id}`} className="hover:bg-slate-50/50">
                   {/* 좌측 고정 선수명 셀 (임원 모드 시 클릭하여 조 이동 / 대기 명단 제외) */}
-                  <td className="py-2 px-2.5 border-r border-slate-200 sticky left-0 bg-white z-10">
+                  <td className="py-2 px-2 sm:px-2.5 border-r border-slate-200 sticky left-0 bg-white z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
                     {canEditRoster && onClickPlayer ? (
                       <button
                         type="button"
