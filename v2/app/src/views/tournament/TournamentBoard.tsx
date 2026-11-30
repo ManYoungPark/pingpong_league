@@ -1087,21 +1087,7 @@ export function TournamentBoard() {
         {/* TAB B: 본선 토너먼트 (예선 1·2위 자동 진출 + 라운드별 모바일/PC 카드) */}
         {/* ================================================================= */}
         {stageTab === 'bracket' && (
-          <div className="space-y-4">
-            {mainBracket.champion?.entry && (
-              <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 p-5 shadow-lg text-center">
-                <div className="text-xs font-black uppercase tracking-wider mb-1">
-                  🏆 {currentDiv.title}{' '}
-                  {mainBracket.coChampions?.length === 2 ? '공동 우승' : '최종 우승'}
-                </div>
-                <div className="text-2xl font-black">
-                  {mainBracket.coChampions?.length === 2
-                    ? `${mainBracket.coChampions[0].entry!.name} (${mainBracket.coChampions[0].entry!.club}) · ${mainBracket.coChampions[1].entry!.name} (${mainBracket.coChampions[1].entry!.club})`
-                    : `${mainBracket.champion.entry.name} (${mainBracket.champion.entry.club})`}
-                </div>
-              </div>
-            )}
-
+          <div className="space-y-3">
             <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs md:text-sm font-bold text-blue-900 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span>
