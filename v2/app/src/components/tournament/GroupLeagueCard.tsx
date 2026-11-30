@@ -157,21 +157,29 @@ export function GroupLeagueCard({
             >
               <span
                 className={`truncate text-left ${
-                  sc && sc.s1 > sc.s2 ? 'text-blue-700 font-black' : 'text-slate-700'
+                  sc && sc.s1 > sc.s2 ? 'text-rose-600 font-black' : 'text-slate-700'
                 }`}
               >
                 {p.e1.name}
               </span>
               <span
                 className={`px-1.5 py-0.5 rounded font-black text-center min-w-[50px] shrink-0 text-[11px] ${
-                  sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                  sc ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-slate-200 text-slate-600'
                 }`}
               >
-                {sc ? `${sc.s1} : ${sc.s2}` : '입력'}
+                {sc ? (
+                  <>
+                    <span className={sc.s1 > sc.s2 ? 'text-rose-600' : 'text-slate-600'}>{sc.s1}</span>
+                    <span className="mx-0.5 text-slate-400">:</span>
+                    <span className={sc.s2 > sc.s1 ? 'text-rose-600' : 'text-slate-600'}>{sc.s2}</span>
+                  </>
+                ) : (
+                  '입력'
+                )}
               </span>
               <span
                 className={`truncate text-right ${
-                  sc && sc.s2 > sc.s1 ? 'text-blue-700 font-black' : 'text-slate-700'
+                  sc && sc.s2 > sc.s1 ? 'text-rose-600 font-black' : 'text-slate-700'
                 }`}
               >
                 {p.e2.name}
@@ -396,21 +404,29 @@ export function GroupLeagueCompactRow({
                 >
                   <span
                     className={`truncate text-left ${
-                      sc && sc.s1 > sc.s2 ? 'text-blue-700 font-black' : 'text-slate-700'
+                      sc && sc.s1 > sc.s2 ? 'text-rose-600 font-black' : 'text-slate-700'
                     }`}
                   >
                     {p.e1.name}
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded font-black text-center min-w-[54px] shrink-0 text-[11px] ${
-                      sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
+                      sc ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-slate-200 text-slate-700'
                     }`}
                   >
-                    {sc ? `${sc.s1} : ${sc.s2}` : '점수 입력'}
+                    {sc ? (
+                      <>
+                        <span className={sc.s1 > sc.s2 ? 'text-rose-600' : 'text-slate-600'}>{sc.s1}</span>
+                        <span className="mx-0.5 text-slate-400">:</span>
+                        <span className={sc.s2 > sc.s1 ? 'text-rose-600' : 'text-slate-600'}>{sc.s2}</span>
+                      </>
+                    ) : (
+                      '점수 입력'
+                    )}
                   </span>
                   <span
                     className={`truncate text-right ${
-                      sc && sc.s2 > sc.s1 ? 'text-blue-700 font-black' : 'text-slate-700'
+                      sc && sc.s2 > sc.s1 ? 'text-rose-600 font-black' : 'text-slate-700'
                     }`}
                   >
                     {p.e2.name}
