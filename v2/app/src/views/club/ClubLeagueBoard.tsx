@@ -41,6 +41,7 @@ import {
 } from '../../core/engine/clubLeagueEngine';
 import {
   computeGroupStandings,
+  computePodiumAndPlacements,
   getGroupMatchPairs,
   type GroupMatchScore,
   type RawGroup,
@@ -156,7 +157,6 @@ export function ClubLeagueBoard() {
 
   // UI 탭 & 모달 상태
   const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'dashboard'>('group');
-  const [bracketDivision, setBracketDivision] = useState<'upper' | 'lower'>('upper');
   const [showInlineBrackets, setShowInlineBrackets] = useState<boolean>(false);
   const [groupViewMode, setGroupViewMode] = useState<'matrix' | 'compact' | 'cards'>('matrix');
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
@@ -198,6 +198,130 @@ export function ClubLeagueBoard() {
       ),
     [groups, groupScores, upperBracketScores, lowerBracketScores]
   );
+
+  const upperPodium = useMemo(
+    () => computePodiumAndPlacements(splitBrackets.upper.rounds).podium,
+    [splitBrackets.upper.rounds]
+  );
+  const lowerPodium = useMemo(
+    () => computePodiumAndPlacements(splitBrackets.lower.rounds).podium,
+    [splitBrackets.lower.rounds]
+  );
+
+  const upperByeCount = Math.max(0, splitBrackets.upper.bracketSize - splitBrackets.upperCount);
+  const lowerByeCount = Math.max(0, splitBrackets.lower.bracketSize - splitBrackets.lowerCount);
+
+  /** 대덕밸리 시그니처: 상단 [🏆 최종 결과 발표] + 하단 [좌 상위(→) / 우 하위(←)] 2단 대칭 본선 */
+  const renderClubSplitBracketsSection = () => {
+    const hasAnyResult = Boolean(
+      upperPodium.champion ||
+        upperPodium.semis.length > 0 ||
+        lowerPodium.champion ||
+        lowerPodium.semis.length > 0
+    );
+
+    const renderPodiumColumn = (
+      title: string,
+      accentClass: string,
+      podium: typeof upperPodium
+    ) => (
+      <div className="bg-white rounded-xl border border-amber-200/80 p-3.5 shadow-2xs space-y-2">
+        <div className={`text-xs font-black text-center pb-1.5 border-b border-slate-100 ${accentClass}`}>
+          {title}
+        </div>
+        <div className="space-y-1.5 text-xs">
+          <div className="flex items-center gap-2.5 bg-amber-50/80 rounded-lg px-3 py-1.5">
+            <span className="text-[11px] font-black text-amber-800 w-16 shrink-0">
+              {podium.coChampions?.length === 2 ? '🏆 공동우승' : '🏆 우승'}
+            </span>
+            <span className="text-sm font-black text-slate-950 truncate">
+              {podium.coChampions?.length === 2
+                ? `${podium.coChampions[0].name} · ${podium.coChampions[1].name}`
+                : podium.champion
+                ? `${podium.champion.name}${podium.champion.grade ? ` (${podium.champion.grade})` : ''}`
+                : '-'}
+            </span>
+          </div>
+          {!(podium.coChampions?.length === 2) && (
+            <div className="flex items-center gap-2.5 bg-slate-50 rounded-lg px-3 py-1.5">
+              <span className="text-[11px] font-black text-slate-600 w-16 shrink-0">🥈 준우승</span>
+              <span className="text-xs font-extrabold text-slate-800 truncate">
+                {podium.runnerUp
+                  ? `${podium.runnerUp.name}${podium.runnerUp.grade ? ` (${podium.runnerUp.grade})` : ''}`
+                  : '-'}
+              </span>
+            </div>
+          )}
+          <div className="flex items-center gap-2.5 px-3 py-1">
+            <span className="text-[11px] font-black text-emerald-700 w-16 shrink-0">🥉 공동 3등</span>
+            <span className="text-xs font-bold text-slate-700 truncate">
+              {podium.semis.length > 0 ? podium.semis.map((e) => e.name).join(', ') : '-'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="space-y-4">
+        {/* 🏆 최종 결과 발표 통합 카드 */}
+        {hasAnyResult && (
+          <div className="max-w-3xl mx-auto rounded-2xl border-2 border-amber-300 bg-gradient-to-b from-amber-50/90 to-yellow-50/60 p-4 shadow-sm space-y-3">
+            <div className="text-center text-sm md:text-base font-black text-slate-900">
+              🏆 최종 결과 발표 🏆
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {renderPodiumColumn('상위 토너먼트', 'text-amber-700', upperPodium)}
+              {renderPodiumColumn('하위 토너먼트', 'text-blue-700', lowerPodium)}
+            </div>
+          </div>
+        )}
+
+        <div className="text-center text-sm font-black text-slate-800">🏆 본선 토너먼트</div>
+
+        {/* 좌: 상위 토너먼트 (좌→우) | 우: 하위 토너먼트 (우→좌 미러링) — 두 CHAMPION이 중앙에서 대칭! */}
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start">
+          <BracketTreeView
+            rounds={splitBrackets.upper.rounds}
+            champion={splitBrackets.upper.champion}
+            eventType="singles"
+            forcedDirection="ltr"
+            compactTitle={`🏆 상위 토너먼트 (${splitBrackets.upper.bracketSize}강, BYE ${upperByeCount}개)`}
+            onSelectMatch={(m) =>
+              requestScore({
+                kind: 'bracket',
+                key: m.matchId,
+                title: `상위 토너먼트 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                p1Label: m.slot1.entry!.name,
+                p2Label: m.slot2.entry!.name,
+                isFinal: m.roundName === '결승',
+              })
+            }
+          />
+
+          {splitBrackets.lowerCount >= 2 && (
+            <BracketTreeView
+              rounds={splitBrackets.lower.rounds}
+              champion={splitBrackets.lower.champion}
+              eventType="singles"
+              forcedDirection="rtl"
+              compactTitle={`🥈 하위 토너먼트 (${splitBrackets.lower.bracketSize}강, BYE ${lowerByeCount}개)`}
+              onSelectMatch={(m) =>
+                requestScore({
+                  kind: 'bracket',
+                  key: m.matchId,
+                  title: `하위 토너먼트 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                  p1Label: m.slot1.entry!.name,
+                  p2Label: m.slot2.entry!.name,
+                  isFinal: m.roundName === '결승',
+                })
+              }
+            />
+          )}
+        </div>
+      </div>
+    );
+  };
 
   // 모든 본선 스코어 통합 맵 (U-R1-1, L-R1-1 키가 이미 분리되어 충돌 0%)
   const mergedBracketScores = useMemo(
@@ -1059,134 +1183,24 @@ export function ClubLeagueBoard() {
               </div>
             )}
 
-            {/* 상·하위부 본선 시작 버튼 클릭 시 예선 테이블 바로 아래에 상위부 + 하위부 토너먼트 동시 표시! */}
+            {/* 상·하위부 본선 시작 버튼 클릭 시 예선 테이블 바로 아래에 대덕밸리 시그니처 2단 대칭 본선 표시! */}
             {(showInlineBrackets ||
               Object.keys(upperBracketScores).length > 0 ||
               Object.keys(lowerBracketScores).length > 0) && (
-              <section id="club-inline-brackets" className="pt-4 space-y-5 border-t-2 border-dashed border-slate-300">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-base font-black text-amber-800 flex items-center gap-1.5">
-                      🏆 상위부 본선 토너먼트 ({splitBrackets.upperCount}명 · {splitBrackets.upper.bracketSize}강)
-                    </h2>
-                    <span className="text-[11px] font-bold text-slate-500">
-                      결승 클릭 시 공동우승 처리 가능
-                    </span>
-                  </div>
-                  <BracketTreeView
-                    rounds={splitBrackets.upper.rounds}
-                    champion={splitBrackets.upper.champion}
-                    eventType="singles"
-                    onSelectMatch={(m) =>
-                      requestScore({
-                        kind: 'bracket',
-                        key: m.matchId,
-                        title: `상위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
-                        p1Label: m.slot1.entry!.name,
-                        p2Label: m.slot2.entry!.name,
-                        isFinal: m.roundName === '결승',
-                      })
-                    }
-                  />
-                </div>
-
-                {splitBrackets.lowerCount >= 2 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between px-1">
-                      <h2 className="text-base font-black text-blue-800 flex items-center gap-1.5">
-                        🥈 하위부 본선 토너먼트 ({splitBrackets.lowerCount}명 · {splitBrackets.lower.bracketSize}강)
-                      </h2>
-                    </div>
-                    <BracketTreeView
-                      rounds={splitBrackets.lower.rounds}
-                      champion={splitBrackets.lower.champion}
-                      eventType="singles"
-                      onSelectMatch={(m) =>
-                        requestScore({
-                          kind: 'bracket',
-                          key: m.matchId,
-                          title: `하위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
-                          p1Label: m.slot1.entry!.name,
-                          p2Label: m.slot2.entry!.name,
-                          isFinal: m.roundName === '결승',
-                        })
-                      }
-                    />
-                  </div>
-                )}
+              <section
+                id="club-inline-brackets"
+                className="pt-5 border-t-2 border-dashed border-slate-300"
+              >
+                {renderClubSplitBracketsSection()}
               </section>
             )}
           </div>
         )}
 
         {/* ================================================================= */}
-        {/* TAB 3: 상위부 / 하위부 분할 본선 (v2 BracketTreeView 100% 재사용!) */}
+        {/* TAB 3: 상위부 / 하위부 분할 본선 (좌 상위 → | ← 우 하위 2단 대칭!) */}
         {/* ================================================================= */}
-        {mainTab === 'bracket' && (
-          <div className="space-y-3">
-            <div className="bg-white rounded-xl border border-slate-200 p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-              <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
-                <button
-                  onClick={() => setBracketDivision('upper')}
-                  className={`px-4 py-2 rounded-lg text-xs md:text-sm font-black transition ${
-                    bracketDivision === 'upper'
-                      ? 'bg-amber-500 text-slate-950 shadow'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  🏆 상위부 본선 ({splitBrackets.upperCount}명 · {splitBrackets.upper.bracketSize}강)
-                </button>
-                <button
-                  onClick={() => setBracketDivision('lower')}
-                  className={`px-4 py-2 rounded-lg text-xs md:text-sm font-black transition ${
-                    bracketDivision === 'lower'
-                      ? 'bg-blue-600 text-white shadow'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  🥈 하위부 본선 ({splitBrackets.lowerCount}명 · {splitBrackets.lower.bracketSize}강)
-                </button>
-              </div>
-              <span className="text-xs font-bold text-slate-500 px-1">
-                ※ 같은 조 1회전 재대결 자동 회피 · 결승 클릭 시 공동우승 처리 가능
-              </span>
-            </div>
-
-            {bracketDivision === 'upper' ? (
-              <BracketTreeView
-                rounds={splitBrackets.upper.rounds}
-                champion={splitBrackets.upper.champion}
-                eventType="singles"
-                onSelectMatch={(m) =>
-                  requestScore({
-                    kind: 'bracket',
-                    key: m.matchId,
-                    title: `상위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
-                    p1Label: m.slot1.entry!.name,
-                    p2Label: m.slot2.entry!.name,
-                    isFinal: m.roundName === '결승',
-                  })
-                }
-              />
-            ) : (
-              <BracketTreeView
-                rounds={splitBrackets.lower.rounds}
-                champion={splitBrackets.lower.champion}
-                eventType="singles"
-                onSelectMatch={(m) =>
-                  requestScore({
-                    kind: 'bracket',
-                    key: m.matchId,
-                    title: `하위부 ${m.roundName} ${m.matchNo}경기 결과 입력`,
-                    p1Label: m.slot1.entry!.name,
-                    p2Label: m.slot2.entry!.name,
-                    isFinal: m.roundName === '결승',
-                  })
-                }
-              />
-            )}
-          </div>
-        )}
+        {mainTab === 'bracket' && renderClubSplitBracketsSection()}
 
         {/* ================================================================= */}
         {/* TAB 4: 우리 동호회 전용 누적 통계 대시보드 (레이더 · 랭킹 · H2H) */}

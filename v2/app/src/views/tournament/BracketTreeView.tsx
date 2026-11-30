@@ -31,6 +31,10 @@ interface BracketTreeViewProps {
   eventType: 'singles' | 'team';
   onSelectMatch: (m: BracketMatch) => void;
   onSimulateBracket?: () => void;
+  /** 동호회 상·하위부 좌우 나란히 대칭용: 'ltr'(좌→우) 또는 'rtl'(우→좌 미러링) 강제 */
+  forcedDirection?: 'ltr' | 'rtl';
+  /** 컴팩트 헤더 제목 (상위 토너먼트 / 하위 토너먼트 나란히 배치 시 간결한 툴바 + CHAMPION 박스 사용) */
+  compactTitle?: string;
 }
 
 const SLOT_PITCH = 40; // 1라운드 개별 선수 박스 세로 간격 (1박스 = 1명)
@@ -46,17 +50,22 @@ export function BracketTreeView({
   eventType,
   onSelectMatch,
   onSimulateBracket,
+  forcedDirection,
+  compactTitle,
 }: BracketTreeViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const r1Count = rounds[0]?.matches.length || 0;
 
   const computeDefaultLayout = (): 'split' | 'single' => {
+    if (forcedDirection) return 'single';
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
     return isDesktop && rounds.length >= 2 && r1Count <= 32 ? 'split' : 'single';
   };
   const [layoutMode, setLayoutMode] = useState<'split' | 'single'>(computeDefaultLayout);
   const [cardStyle, setCardStyle] = useState<'ultraslim' | 'uniform'>('ultraslim');
-  const isSplit = layoutMode === 'split' && rounds.length >= 2 && r1Count >= 2;
+  const isRtl = forcedDirection === 'rtl';
+  const isSplit = !forcedDirection && layoutMode === 'split' && rounds.length >= 2 && r1Count >= 2;
+  const isCompactMode = Boolean(compactTitle);
 
   const computeFitZoom = (canvasW: number) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
@@ -213,25 +222,30 @@ export function BracketTreeView({
   const getBoxW = (rIdx: number) => (rIdx === 0 ? r0BoxW : nextBoxW);
   const getBoxH = (rIdx: number) => (rIdx === 0 || cardStyle === 'uniform' ? 34 : 28);
 
+  const champBoxW = isCompactMode ? 120 : CHAMP_W;
+  const champBoxH = isCompactMode ? 58 : CHAMP_H;
+
   // 좌측 라운드 컬럼 X (0 .. L-1)
   const leftColXs: number[] = [];
   for (let r = 0; r < L; r++) {
     leftColXs[r] = r === 0 ? BADGE_COL_W : leftColXs[r - 1] + getBoxW(r - 1) + CONN_W;
   }
 
-  // 좌우 대칭 시 중앙축 & 우측 라운드 컬럼 X (L-1 .. 0 미러링)
+  // 좌우 대칭(split) 또는 우→좌 미러링(rtl) 컬럼 X (L-1 .. 0)
   const centerAxisX =
     L > 0 ? leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CENTER_GAP / 2 : BADGE_COL_W;
 
   const rightColXs: number[] = new Array(L).fill(0);
-  if (isSplit && L > 0) {
-    rightColXs[finalRoundIdx] = centerAxisX + CENTER_GAP / 2;
+  if ((isSplit || isRtl) && L > 0) {
+    rightColXs[finalRoundIdx] = isRtl
+      ? 8 + champBoxW + CONN_W
+      : centerAxisX + CENTER_GAP / 2;
     for (let r = finalRoundIdx - 1; r >= 0; r--) {
       rightColXs[r] = rightColXs[r + 1] + getBoxW(r + 1) + CONN_W;
     }
   }
 
-  const rightBadgeX = isSplit && L > 0 ? rightColXs[0] + getBoxW(0) + 6 : 0;
+  const rightBadgeX = (isSplit || isRtl) && L > 0 ? rightColXs[0] + getBoxW(0) + 6 : 0;
 
   // 세로 높이: 단방향은 전체 슬롯(2 * firstRoundMatches), 좌우 대칭은 절반(firstRoundMatches)
   const slotsPerSide = isSplit ? firstRoundMatches : firstRoundMatches * 2;
@@ -242,11 +256,11 @@ export function BracketTreeView({
 
   const totalWidth = !L
     ? 0
-    : isSplit
+    : isSplit || isRtl
     ? rightBadgeX + BADGE_COL_W
-    : leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CONN_W + CHAMP_W + 12;
+    : leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CONN_W + champBoxW + 12;
 
-  // PC 자동 화면 폭 맞춤 (32강·64강 가로 스크롤 0)
+  // PC 자동 화면 폭 맞춤 (32강·64강·동호회 2단 나란히 가로 스크롤 0)
   useEffect(() => {
     if (!totalWidth) return;
     const applyFit = () => setZoom(computeFitZoom(totalWidth));
@@ -256,12 +270,13 @@ export function BracketTreeView({
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', applyFit);
     };
-  }, [totalWidth, layoutMode, cardStyle, isFullscreen, r1Count]);
+  }, [totalWidth, layoutMode, cardStyle, isFullscreen, r1Count, forcedDirection]);
 
   if (!L) return null;
 
-  // slotIdx (0 .. 2*M - 1)가 우측 산에 속하는지 판별
+  // slotIdx (0 .. 2*M - 1)가 우측 산(우→좌 흐름)에 속하는지 판별
   const isRightSlot = (rIdx: number, slotIdx: number) => {
+    if (isRtl) return true;
     if (!isSplit) return false;
     const halfSlots = rounds[rIdx].matches.length; // 전체 슬롯(2M)의 절반 = M
     return slotIdx >= halfSlots;
@@ -280,12 +295,14 @@ export function BracketTreeView({
     ? getSlotCenterY(finalRoundIdx, 0)
     : (getSlotCenterY(finalRoundIdx, 0) + getSlotCenterY(finalRoundIdx, 1)) / 2;
 
-  const champX = isSplit
-    ? centerAxisX - CHAMP_W / 2
+  const champX = isRtl
+    ? 8
+    : isSplit
+    ? centerAxisX - champBoxW / 2
     : leftColXs[finalRoundIdx] + getBoxW(finalRoundIdx) + CONN_W;
   const champTopY = isSplit
-    ? Math.max(38, 44 + finalY - CHAMP_H - 36)
-    : 44 + finalY - CHAMP_H / 2;
+    ? Math.max(38, 44 + finalY - champBoxH - 36)
+    : 44 + finalY - champBoxH / 2;
 
   // 선 색상 규칙: 우승=빨강, 준우승=파랑, 4강=초록, 일반 승자=주황, 추적=핑크, 상대=보라
   const getLineStyle = (winnerId: string | null, matchId?: string) => {
@@ -354,7 +371,44 @@ export function BracketTreeView({
       }
     >
       {/* Toolbar */}
-      <div className="px-3 md:px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+      {isCompactMode ? (
+        <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="text-xs md:text-sm font-black text-slate-900 truncate">
+            {compactTitle}
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.1).toFixed(2)))}
+              className="h-6 px-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              title="축소"
+            >
+              <ZoomOut className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(computeFitZoom(totalWidth))}
+              className="text-[10px] font-black text-slate-700 hover:text-blue-600 w-9 text-center"
+              title="화면 폭에 자동 맞춤"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
+              className="h-6 px-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              title="확대"
+            >
+              <ZoomIn className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => setIsFullscreen((f) => !f)}
+              className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-black inline-flex items-center gap-1"
+            >
+              {isFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="px-3 md:px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
           <span className="text-[11px] font-extrabold text-slate-500 shrink-0 hidden sm:inline">빠른 이동:</span>
           {rounds.map((r, idx) => (
@@ -486,8 +540,10 @@ export function BracketTreeView({
           </button>
         </div>
       </div>
+      )}
 
       {/* Color Legend + In-Tree Player Search Bar */}
+      {!isCompactMode && (
       <div className="px-4 py-2 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-red-700">
@@ -556,6 +612,7 @@ export function BracketTreeView({
           )}
         </div>
       </div>
+      )}
 
       {/* Pinned Player Match History Strip */}
       {pinnedSummary && (
@@ -676,7 +733,7 @@ export function BracketTreeView({
                     key={`hdr-${r.roundName}`}
                     style={{
                       position: 'absolute',
-                      left: `${leftColXs[rIdx]}px`,
+                      left: `${isRtl ? rightColXs[rIdx] : leftColXs[rIdx]}px`,
                       top: 0,
                       width: `${getBoxW(rIdx)}px`,
                     }}
@@ -694,11 +751,11 @@ export function BracketTreeView({
                     position: 'absolute',
                     left: `${champX}px`,
                     top: 0,
-                    width: `${CHAMP_W}px`,
+                    width: `${champBoxW}px`,
                   }}
                   className="h-7 rounded-md bg-amber-500 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
                 >
-                  <Trophy className="w-3 h-3" /> 최종 입상
+                  <Trophy className="w-3 h-3" /> {isCompactMode ? 'CHAMPION' : '최종 입상'}
                 </div>
               </>
             )}
@@ -715,7 +772,7 @@ export function BracketTreeView({
                     // 좌우 대칭의 결승전은 아래 전용 중앙 연결선으로 처리
                     if (isSplit && rIdx === finalRoundIdx) return null;
                     const curW = getBoxW(rIdx);
-                    const nextW = rIdx < finalRoundIdx ? getBoxW(rIdx + 1) : CHAMP_W;
+                    const nextW = rIdx < finalRoundIdx ? getBoxW(rIdx + 1) : champBoxW;
 
                     return r.matches.map((m, mIdx) => {
                       const topSlotIdx = mIdx * 2;
@@ -735,6 +792,8 @@ export function BracketTreeView({
                           ? onRight
                             ? getSlotX(rIdx + 1, mIdx) + nextW
                             : getSlotX(rIdx + 1, mIdx)
+                          : isRtl
+                          ? champX + champBoxW
                           : champX;
 
                       const hasWinner = Boolean(m.winner);
@@ -1147,14 +1206,48 @@ export function BracketTreeView({
               </button>
             )}
 
-            {/* 최종 입상 박스 (우승 / 준우승 / 공동 3등 · 가운데 정렬 + 우승 강조) */}
+            {/* 최종 입상 박스 (컴팩트 모드: CHAMPION 카드 / 일반 모드: 우승·준우승·공동 3등) */}
+            {isCompactMode ? (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: `${champX}px`,
+                  top: `${champTopY}px`,
+                  width: `${champBoxW}px`,
+                  height: `${champBoxH}px`,
+                }}
+                className={`rounded-lg border-2 flex flex-col items-center justify-center text-center px-2 py-1 shadow-sm overflow-hidden ${
+                  podium.champion
+                    ? 'bg-gradient-to-br from-amber-100 to-yellow-200 border-amber-500 text-slate-900'
+                    : 'bg-white border-dashed border-slate-300 text-slate-400'
+                }`}
+              >
+                <div className="text-[9.5px] font-black text-red-600 tracking-wider leading-none mb-1">
+                  {podium.coChampions?.length === 2 ? 'CO-CHAMPION' : 'CHAMPION'}
+                </div>
+                {podium.coChampions?.length === 2 ? (
+                  <div className="text-xs font-black text-slate-900 truncate w-full">
+                    {podium.coChampions[0].name}·{podium.coChampions[1].name}
+                  </div>
+                ) : podium.champion ? (
+                  <>
+                    <div className="text-sm font-black text-slate-950 truncate w-full leading-tight">
+                      {podium.champion.name}{' '}
+                      <span className="text-[11px] text-red-600">{podium.champion.grade}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-[11px] font-bold">우승 대기</div>
+                )}
+              </div>
+            ) : (
             <div
               style={{
                 position: 'absolute',
                 left: `${champX}px`,
                 top: `${champTopY}px`,
-                width: `${CHAMP_W}px`,
-                height: `${CHAMP_H}px`,
+                width: `${champBoxW}px`,
+                height: `${champBoxH}px`,
               }}
               className={`rounded-xl border-2 flex flex-col justify-center items-center text-center px-3 py-2 shadow-md overflow-hidden ${
                 podium.champion || podium.semis.length > 0
@@ -1215,6 +1308,7 @@ export function BracketTreeView({
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       </div>
