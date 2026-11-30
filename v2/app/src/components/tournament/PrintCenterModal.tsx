@@ -17,6 +17,7 @@ import {
   printGroupScoresheets,
   printMainBracketWallSheet,
   printVenueQrPoster,
+  type PrintMatchFormat,
 } from '../../core/printHardcopy';
 import type {
   DaejeonTournamentDataset,
@@ -48,6 +49,7 @@ export function PrintCenterModal({
 }: PrintCenterModalProps) {
   const [includeScores, setIncludeScores] = useState<boolean>(false);
   const [groupsPerPage, setGroupsPerPage] = useState<2 | 4>(2);
+  const [matchFormat, setMatchFormat] = useState<PrintMatchFormat>('bo5');
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -136,27 +138,25 @@ export function PrintCenterModal({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4">
-          {/* 출력 모드 + A4 장당 조 수 선택 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <label className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 cursor-pointer">
+          {/* 출력 모드 + A4 장당 조 수 + 5판3선승/3판2선승 선택 */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <label className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer">
               <div>
-                <div className="text-xs font-black text-slate-900">현재 점수 포함 출력</div>
-                <div className="text-[11px] font-semibold text-slate-500">
-                  끄면 빈 양식, 켜면 결과 보관용
-                </div>
+                <div className="text-xs font-black text-slate-900">현재 점수 포함</div>
+                <div className="text-[11px] font-semibold text-slate-500">끄면 빈 기록지</div>
               </div>
               <input
                 type="checkbox"
                 checked={includeScores}
                 onChange={(e) => setIncludeScores(e.target.checked)}
-                className="w-5 h-5 accent-blue-600 shrink-0"
+                className="w-4 h-4 accent-blue-600 shrink-0"
               />
             </label>
 
-            <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
               <div>
-                <div className="text-xs font-black text-slate-900">예선 기록지 배치</div>
-                <div className="text-[11px] font-semibold text-slate-500">A4 1장당 조 개수</div>
+                <div className="text-xs font-black text-slate-900">장당 조 수</div>
+                <div className="text-[11px] font-semibold text-slate-500">A4 배치</div>
               </div>
               <div className="inline-flex bg-white border border-slate-300 rounded-lg p-0.5 gap-0.5 shrink-0">
                 {([2, 4] as const).map((n) => (
@@ -164,13 +164,41 @@ export function PrintCenterModal({
                     key={n}
                     type="button"
                     onClick={() => setGroupsPerPage(n)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-black transition ${
+                    className={`px-2 py-1 rounded-md text-xs font-black transition ${
                       groupsPerPage === n
                         ? 'bg-blue-600 text-white shadow-sm'
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    {n}조/장
+                    {n}조
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+              <div>
+                <div className="text-xs font-black text-slate-900">경기 방식</div>
+                <div className="text-[11px] font-semibold text-slate-500">세트별 점수칸</div>
+              </div>
+              <div className="inline-flex bg-white border border-slate-300 rounded-lg p-0.5 gap-0.5 shrink-0">
+                {(
+                  [
+                    ['bo5', '5판3선'],
+                    ['bo3', '3판2선'],
+                  ] as const
+                ).map(([fmt, label]) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setMatchFormat(fmt)}
+                    className={`px-2 py-1 rounded-md text-xs font-black transition ${
+                      matchFormat === fmt
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {label}
                   </button>
                 ))}
               </div>
@@ -186,16 +214,17 @@ export function PrintCenterModal({
                   currentDiv,
                   curGroupScores,
                   includeScores,
-                  groupsPerPage
+                  groupsPerPage,
+                  matchFormat
                 )
               }
               className="text-left p-4 rounded-2xl border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 transition space-y-1.5"
             >
               <div className="flex items-center gap-2 text-blue-700 font-black text-sm">
-                <FileSpreadsheet className="w-4 h-4" /> 1. 예선 조별 기록지 ({groupsPerPage}조/장)
+                <FileSpreadsheet className="w-4 h-4" /> 1. 예선 조별 기록지 ({groupsPerPage}조/장 · {matchFormat === 'bo3' ? '3세트' : '5세트'})
               </div>
               <p className="text-xs font-semibold text-slate-500">
-                A4 {groupsPerPage === 4 ? '가로 2×2' : '세로 2단'} ({Math.ceil(currentDiv.groups.length / groupsPerPage)}장). 3×3 풀리그 매트릭스 + 서명란 포함.
+                A4 {groupsPerPage === 4 ? '가로 2×2' : '세로 2단'} ({Math.ceil(currentDiv.groups.length / groupsPerPage)}장). 동률 점수득실 계산용 세트별 점수칸 + 서명란 포함.
               </p>
             </button>
 

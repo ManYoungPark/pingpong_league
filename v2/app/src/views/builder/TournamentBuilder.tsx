@@ -34,6 +34,7 @@ import {
   printClubCheckinList,
   printGroupScoresheets,
   printMainBracketWallSheet,
+  type PrintMatchFormat,
 } from '../../core/printHardcopy';
 import { generateBoardSlug, saveBoardToDb } from '../../core/boardRepository';
 
@@ -65,6 +66,7 @@ export function TournamentBuilder() {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [launching, setLaunching] = useState<boolean>(false);
+  const [printMatchFormat, setPrintMatchFormat] = useState<PrintMatchFormat>('bo5');
 
   const moveDivision = (fromIdx: number, toIdx: number) => {
     if (toIdx < 0 || toIdx >= draft.divisions.length || fromIdx === toIdx) return;
@@ -798,12 +800,33 @@ export function TournamentBuilder() {
                     <Printer className="w-4 h-4 text-indigo-600" />
                     조편성된 명단으로 종이 기록지·벽보를 바로 출력할 수 있습니다:
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex bg-white border border-indigo-300 rounded-lg p-0.5 gap-0.5 mr-1">
+                      {(
+                        [
+                          ['bo5', '5판 3선승'],
+                          ['bo3', '3판 2선승'],
+                        ] as const
+                      ).map(([fmt, label]) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          onClick={() => setPrintMatchFormat(fmt)}
+                          className={`px-2 py-1 rounded-md text-[11px] font-black transition ${
+                            printMatchFormat === fmt
+                              ? 'bg-indigo-600 text-white'
+                              : 'text-indigo-700 hover:bg-indigo-50'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       onClick={() => {
                         const ds = convertDraftToDataset(draft);
                         const target = ds.divisions.find((d) => d.id === previewDiv.id);
-                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false, 2);
+                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false, 2, printMatchFormat);
                       }}
                       className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
                     >
@@ -813,7 +836,7 @@ export function TournamentBuilder() {
                       onClick={() => {
                         const ds = convertDraftToDataset(draft);
                         const target = ds.divisions.find((d) => d.id === previewDiv.id);
-                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false, 4);
+                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false, 4, printMatchFormat);
                       }}
                       className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
                     >

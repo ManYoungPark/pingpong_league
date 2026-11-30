@@ -110,18 +110,23 @@ function openPrintWindow(title: string, htmlBody: string, pageCss: string) {
 }
 
 // =============================================================================
-// 1. 예선 조별리그 기록지 (A4 세로 2조/장 또는 A4 가로 2×2 4조/장 선택!)
+// 1. 예선 조별리그 기록지 (A4 세로 2조/장 또는 A4 가로 2×2 4조/장 · 5판3선승/3판2선승 세트별 점수칸!)
 // =============================================================================
+export type PrintMatchFormat = 'bo5' | 'bo3';
+
 export function printGroupScoresheets(
   tournamentTitle: string,
   division: RawDivision,
   groupScores: Record<string, GroupMatchScore>,
   includeCurrentScores: boolean,
-  groupsPerPage: 2 | 4 = 2
+  groupsPerPage: 2 | 4 = 2,
+  matchFormat: PrintMatchFormat = 'bo5'
 ) {
   const pages: string[] = [];
   const groups = division.groups;
   const isFour = groupsPerPage === 4;
+  const setCount = matchFormat === 'bo3' ? 3 : 5;
+  const formatLabel = matchFormat === 'bo3' ? '3판 2선승' : '5판 3선승';
 
   for (let i = 0; i < groups.length; i += groupsPerPage) {
     const chunk = groups.slice(i, i + groupsPerPage);
@@ -135,10 +140,10 @@ export function printGroupScoresheets(
           .map((e, rIdx) => {
             const rosterHtml =
               division.eventType === 'team' && e.roster?.length
-                ? `<div style="font-size:${isFour ? '7.5px' : '9px'};color:#475569;margin-top:1px;">${esc(
+                ? `<div style="font-size:${isFour ? '7px' : '8.5px'};color:#475569;margin-top:1px;">${esc(
                     e.roster.map((m) => `${m.name}${m.grade ? `(${m.grade.replace('부', '')})` : ''}`).join('·')
                   )}</div>`
-                : `<div style="font-size:${isFour ? '8px' : '9.5px'};color:#475569;">${esc(e.club)}</div>`;
+                : `<div style="font-size:${isFour ? '7.5px' : '9px'};color:#475569;">${esc(e.club)}</div>`;
 
             const cells = g.entries
               .map((_, cIdx) => {
@@ -155,7 +160,7 @@ export function printGroupScoresheets(
                     cellText = `<b>${my}:${op}</b>`;
                   }
                 }
-                return `<td style="text-align:center;font-size:${isFour ? '9.5px' : '12px'};">${cellText}</td>`;
+                return `<td style="text-align:center;font-size:${isFour ? '9px' : '11.5px'};">${cellText}</td>`;
               })
               .join('');
 
@@ -165,73 +170,99 @@ export function printGroupScoresheets(
 
             return `
               <tr>
-                <td style="text-align:center;font-weight:900;width:${isFour ? '18px' : '28px'};">${rIdx + 1}</td>
-                <td style="padding:${isFour ? '2px 4px' : '5px 7px'};">
-                  <div style="font-weight:900;font-size:${isFour ? '10px' : '12.5px'};line-height:1.15;">${esc(e.name)} <span style="font-size:${isFour ? '8.5px' : '10.5px'};color:#1d4ed8;">${esc(e.grade)}</span></div>
+                <td style="text-align:center;font-weight:900;width:${isFour ? '16px' : '24px'};">${rIdx + 1}</td>
+                <td style="padding:${isFour ? '1.5px 4px' : '3.5px 6px'};">
+                  <div style="font-weight:900;font-size:${isFour ? '9.5px' : '12px'};line-height:1.15;">${esc(e.name)} <span style="font-size:${isFour ? '8px' : '10px'};color:#1d4ed8;">${esc(e.grade)}</span></div>
                   ${rosterHtml}
                 </td>
                 ${cells}
-                <td style="text-align:center;width:${isFour ? '38px' : '58px'};font-weight:800;font-size:${isFour ? '9px' : '11px'};">${wlText}</td>
-                <td style="text-align:center;width:${isFour ? '28px' : '44px'};font-weight:900;font-size:${isFour ? '10px' : '13px'};">${rankText}</td>
+                <td style="text-align:center;width:${isFour ? '34px' : '52px'};font-weight:800;font-size:${isFour ? '8.5px' : '10.5px'};">${wlText}</td>
+                <td style="text-align:center;width:${isFour ? '24px' : '40px'};font-weight:900;font-size:${isFour ? '9.5px' : '12px'};">${rankText}</td>
               </tr>`;
           })
           .join('');
 
+        const setHeaders = Array.from(
+          { length: setCount },
+          (_, s) =>
+            `<th style="padding:${isFour ? '1.5px 1px' : '2.5px 2px'};width:${
+              isFour ? (setCount === 5 ? '30px' : '44px') : setCount === 5 ? '50px' : '74px'
+            };">${s + 1}세트</th>`
+        ).join('');
+
+        const emptySetCells = Array.from(
+          { length: setCount },
+          () => `<td style="text-align:center;height:${isFour ? '13.5px' : '21px'};"></td>`
+        ).join('');
+
         const matchRows = pairs
           .map((p, idx) => {
             const sc = includeCurrentScores ? groupScores[p.matchKey] : undefined;
+            const sepBorder = idx < pairs.length - 1 ? 'border-bottom:1.8px solid #0f172a;' : '';
+            const namePad = isFour ? '1px 4px' : '2.5px 6px';
+            const nameFont = isFour ? '9px' : '11.5px';
             return `
               <tr>
-                <td style="text-align:center;font-weight:800;width:${isFour ? '32px' : '48px'};">${idx + 1}경기</td>
-                <td style="text-align:right;padding:${isFour ? '2px 4px' : '4px 8px'};font-weight:800;width:30%;">${esc(p.e1.name)}</td>
-                <td style="text-align:center;width:${isFour ? '48px' : '72px'};font-weight:900;font-size:${isFour ? '10px' : '13px'};">${sc ? `${sc.s1}:${sc.s2}` : '__:__'}</td>
-                <td style="text-align:left;padding:${isFour ? '2px 4px' : '4px 8px'};font-weight:800;width:30%;">${esc(p.e2.name)}</td>
-                <td style="text-align:center;font-size:${isFour ? '8px' : '10px'};color:#64748b;">(서명)</td>
+                <td rowspan="2" style="text-align:center;font-weight:900;background:#f8fafc;width:${isFour ? '22px' : '36px'};${sepBorder}">${idx + 1}</td>
+                <td style="padding:${namePad};font-weight:800;font-size:${nameFont};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:${isFour ? '64px' : '105px'};">${esc(p.e1.name)}</td>
+                ${emptySetCells}
+                <td style="text-align:center;font-weight:900;font-size:${isFour ? '9.5px' : '12px'};width:${isFour ? '24px' : '38px'};background:#f8fafc;">${sc ? sc.s1 : ''}</td>
+                <td rowspan="2" style="text-align:center;font-size:${isFour ? '7.5px' : '9.5px'};color:#94a3b8;width:${isFour ? '32px' : '54px'};${sepBorder}">(인)</td>
+              </tr>
+              <tr>
+                <td style="padding:${namePad};font-weight:800;font-size:${nameFont};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:${isFour ? '64px' : '105px'};${sepBorder}">${esc(p.e2.name)}</td>
+                ${Array.from(
+                  { length: setCount },
+                  () => `<td style="text-align:center;height:${isFour ? '13.5px' : '21px'};${sepBorder}"></td>`
+                ).join('')}
+                <td style="text-align:center;font-weight:900;font-size:${isFour ? '9.5px' : '12px'};background:#f8fafc;${sepBorder}">${sc ? sc.s2 : ''}</td>
               </tr>`;
           })
           .join('');
 
         return `
-          <div style="border:${isFour ? '1.5px' : '2px'} solid #0f172a;border-radius:6px;padding:${isFour ? '6px 8px' : '12px 14px'};height:${isFour ? '94mm' : '132mm'};display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
+          <div style="border:${isFour ? '1.5px' : '2px'} solid #0f172a;border-radius:6px;padding:${isFour ? '5px 7px' : '10px 13px'};height:${isFour ? '94mm' : '132mm'};display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
             <div>
-              <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:${isFour ? '1.5px' : '2px'} solid #0f172a;padding-bottom:${isFour ? '3px' : '6px'};margin-bottom:${isFour ? '4px' : '8px'};">
+              <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:${isFour ? '1.5px' : '2px'} solid #0f172a;padding-bottom:${isFour ? '2px' : '5px'};margin-bottom:${isFour ? '3.5px' : '7px'};">
                 <div>
-                  <div style="font-size:${isFour ? '8px' : '10px'};color:#475569;font-weight:700;">${esc(tournamentTitle)}</div>
-                  <div style="font-size:${isFour ? '11.5px' : '15px'};font-weight:900;">${esc(division.title)} · <span style="background:#0f172a;color:#fff;padding:1px 6px;border-radius:4px;">${g.groupNo}조</span></div>
+                  <div style="font-size:${isFour ? '7.5px' : '9.5px'};color:#475569;font-weight:700;">${esc(tournamentTitle)}</div>
+                  <div style="font-size:${isFour ? '11px' : '14.5px'};font-weight:900;">${esc(division.title)} · <span style="background:#0f172a;color:#fff;padding:1px 6px;border-radius:4px;">${g.groupNo}조</span></div>
                 </div>
-                <div style="text-align:right;font-size:${isFour ? '8.5px' : '11px'};font-weight:800;">
+                <div style="text-align:right;font-size:${isFour ? '8px' : '10.5px'};font-weight:800;">
                   <div>탁구대: 제 ___ 번</div>
-                  <div style="font-size:${isFour ? '7.5px' : '10px'};color:#475569;margin-top:1px;">상위 2${division.eventType === 'team' ? '팀' : '명'} 본선</div>
+                  <div style="font-size:${isFour ? '7px' : '9.5px'};color:#1d4ed8;margin-top:1px;">${formatLabel} · 상위 2${division.eventType === 'team' ? '팀' : '명'} 본선</div>
                 </div>
               </div>
 
-              <table style="width:100%;border-collapse:collapse;margin-bottom:${isFour ? '4px' : '8px'};font-size:${isFour ? '9px' : '11px'};" border="1">
+              <table style="width:100%;border-collapse:collapse;margin-bottom:${isFour ? '3.5px' : '7px'};font-size:${isFour ? '8.5px' : '10.5px'};" border="1">
                 <thead>
                   <tr style="background:#f1f5f9;">
-                    <th style="padding:${isFour ? '2px' : '4px'};">번</th>
-                    <th style="padding:${isFour ? '2px' : '4px'};text-align:left;">${division.eventType === 'team' ? '팀명/명단' : '선수명/소속'}</th>
-                    ${Array.from({ length: n }, (_, k) => `<th style="padding:${isFour ? '2px' : '4px'};width:${isFour ? '32px' : '54px'};">${k + 1}</th>`).join('')}
-                    <th style="padding:${isFour ? '2px' : '4px'};">승패</th>
-                    <th style="padding:${isFour ? '2px' : '4px'};">순위</th>
+                    <th style="padding:${isFour ? '1.5px' : '3px'};">번</th>
+                    <th style="padding:${isFour ? '1.5px 4px' : '3px 6px'};text-align:left;">${division.eventType === 'team' ? '팀명/명단' : '선수명/소속'}</th>
+                    ${Array.from({ length: n }, (_, k) => `<th style="padding:${isFour ? '1.5px' : '3px'};width:${isFour ? '28px' : '48px'};">${k + 1}</th>`).join('')}
+                    <th style="padding:${isFour ? '1.5px' : '3px'};">승패</th>
+                    <th style="padding:${isFour ? '1.5px' : '3px'};">순위</th>
                   </tr>
                 </thead>
                 <tbody>${matrixRows}</tbody>
               </table>
 
-              <table style="width:100%;border-collapse:collapse;font-size:${isFour ? '9px' : '11px'};" border="1">
+              <table style="width:100%;border-collapse:collapse;font-size:${isFour ? '8px' : '10.5px'};" border="1">
                 <thead>
-                  <tr style="background:#f8fafc;">
-                    <th style="padding:${isFour ? '2px' : '3px'};">순서</th>
-                    <th colspan="3" style="padding:${isFour ? '2px' : '3px'};">경기 대진 및 세트 스코어</th>
-                    <th style="padding:${isFour ? '2px' : '3px'};width:${isFour ? '52px' : '110px'};">서명</th>
+                  <tr style="background:#f1f5f9;">
+                    <th style="padding:${isFour ? '1.5px' : '2.5px'};">경기</th>
+                    <th style="padding:${isFour ? '1.5px 4px' : '2.5px 6px'};text-align:left;">선수명</th>
+                    ${setHeaders}
+                    <th style="padding:${isFour ? '1.5px' : '2.5px'};">세트</th>
+                    <th style="padding:${isFour ? '1.5px' : '2.5px'};">서명</th>
                   </tr>
                 </thead>
                 <tbody>${matchRows}</tbody>
               </table>
             </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:${isFour ? '7.5px' : '10px'};color:#475569;border-top:1px dashed #94a3b8;padding-top:${isFour ? '3px' : '5px'};">
-              <span>※ 종료 후 1·2위 기입해 본부석 제출</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:${isFour ? '7px' : '9.5px'};color:#475569;border-top:1px dashed #94a3b8;padding-top:${isFour ? '2px' : '4px'};">
+              <span>※ 동률 시: 승자승 → 세트득실률 → 점수득실률 (종료 후 본부석 제출)</span>
               <span style="font-weight:800;color:#0f172a;">본부석 확인: (인)</span>
             </div>
           </div>`;
@@ -252,7 +283,7 @@ export function printGroupScoresheets(
   }
 
   openPrintWindow(
-    `${division.title} 예선 조별 기록지 (${groups.length}개조 · ${groupsPerPage}조/장)`,
+    `${division.title} 예선 조별 기록지 (${groups.length}개조 · ${formatLabel} · ${groupsPerPage}조/장)`,
     pages.join(''),
     `@page { size: A4 ${isFour ? 'landscape' : 'portrait'}; margin: 0; } table, th, td { border: 1px solid #334155; }`
   );
