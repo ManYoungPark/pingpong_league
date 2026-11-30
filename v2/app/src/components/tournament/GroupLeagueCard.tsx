@@ -226,67 +226,77 @@ export function GroupLeagueCompactRow({
           : 'bg-white hover:bg-slate-50/70'
       }`}
     >
-      {/* 1줄 요약 헤더 (클릭 시 상세 점수 펼침/접힘) */}
+      {/* 1줄 요약 헤더 (고정 균등 열 + '|' 구분선 · 클릭 시 상세 점수 펼침/접힘) */}
       <button
         type="button"
         onClick={onToggleExpand}
-        className="w-full px-3 py-2.5 flex items-center gap-2.5 text-left"
+        className="w-full px-2.5 sm:px-3 py-2 flex items-center gap-2 text-left"
       >
         <span
-          className={`text-xs font-black px-2 py-0.5 rounded-md shrink-0 min-w-[44px] text-center ${
+          className={`text-[11px] sm:text-xs font-black px-2 py-0.5 rounded-md shrink-0 min-w-[40px] sm:min-w-[46px] text-center ${
             isComplete ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
           }`}
         >
           {group.groupNo}조
         </span>
 
-        {/* 1위 · 2위 · 3위 한 줄 가로 배치 */}
-        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-          {standings.map((st, idx) => {
-            const rankNum = st.rank ?? idx + 1;
+        {/* 고정 균등 열(1/N) + 세로 '|' 구분선 — PC·모바일 모두 열 위치 100% 일치 */}
+        <div
+          className="flex-1 min-w-0 grid items-center divide-x divide-slate-300"
+          style={{ gridTemplateColumns: `repeat(${Math.max(standings.length, 1)}, minmax(0, 1fr))` }}
+        >
+          {standings.map((st) => {
             const hasRank = st.rank !== null;
             return (
               <div
                 key={st.entry.id}
-                className={`inline-flex items-baseline gap-1 text-xs rounded-md px-1.5 py-0.5 ${
+                className={`min-w-0 px-1.5 sm:px-2.5 py-0.5 ${
                   st.qualified
-                    ? 'bg-blue-50 border border-blue-200/80'
+                    ? 'bg-blue-50/70 rounded-sm'
                     : isComplete
-                    ? 'opacity-65'
+                    ? 'opacity-60'
                     : ''
                 }`}
               >
-                <span
-                  className={`text-[10px] font-black px-1 py-0.2 rounded ${
-                    hasRank && rankNum === 1
-                      ? 'bg-amber-400 text-slate-950'
-                      : hasRank && rankNum === 2
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-200 text-slate-600'
-                  }`}
-                >
-                  {hasRank ? `${rankNum}위` : `${idx + 1}.`}
-                </span>
-                <span className="font-black text-slate-900">{st.entry.name}</span>
-                {eventType === 'singles' && st.entry.club && (
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    ({st.entry.club})
-                  </span>
-                )}
-                {st.played > 0 && (
-                  <span className="text-[10px] font-extrabold text-slate-500">
-                    {st.wins}승{st.losses}패
-                  </span>
-                )}
+                <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
+                    {hasRank && (
+                      <span
+                        className={`text-[9px] sm:text-[10px] font-black px-1 rounded shrink-0 ${
+                          st.rank === 1
+                            ? 'bg-amber-400 text-slate-950'
+                            : st.rank === 2
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {st.rank}위
+                      </span>
+                    )}
+                    <span className="text-xs sm:text-[13px] font-black text-slate-900 truncate">
+                      {st.entry.name}
+                    </span>
+                  </div>
+                  {eventType === 'singles' && st.entry.club && (
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 truncate">
+                      ({st.entry.club})
+                    </span>
+                  )}
+                  {st.played > 0 && (
+                    <span className="hidden md:inline text-[10px] font-extrabold text-slate-400 shrink-0">
+                      {st.wins}승{st.losses}패
+                    </span>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
 
         {/* 우측 진행률 + 펼침 화살표 */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <span
-            className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
+            className={`text-[10px] sm:text-[11px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-full min-w-[34px] text-center ${
               isComplete
                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 : 'bg-slate-100 text-slate-500'
