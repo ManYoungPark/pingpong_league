@@ -35,6 +35,7 @@ import {
   printGroupScoresheets,
   printMainBracketWallSheet,
 } from '../../core/printHardcopy';
+import { generateBoardSlug, saveBoardToDb } from '../../core/boardRepository';
 
 export function TournamentBuilder() {
   const navigate = useNavigate();
@@ -63,6 +64,7 @@ export function TournamentBuilder() {
   const [previewDivId, setPreviewDivId] = useState<string>(initialPreset.divisions[0].id);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [launching, setLaunching] = useState<boolean>(false);
 
   const moveDivision = (fromIdx: number, toIdx: number) => {
     if (toIdx < 0 || toIdx >= draft.divisions.length || fromIdx === toIdx) return;
@@ -197,18 +199,35 @@ export function TournamentBuilder() {
     return autoAssignGroups(apps, previewDiv.groupSize);
   }, [draft.applicants, previewDiv]);
 
-  const handleLaunchTournament = () => {
+  const handleLaunchTournament = async () => {
+    if (launching) return;
     const dataset = convertDraftToDataset(draft);
     if (dataset.divisions.length === 0) {
       alert('최소 1개 종목에 참가자를 접수(또는 ⚡ 테스트 참가자 자동 접수)해 주세요!');
       return;
     }
+    setLaunching(true);
     try {
       localStorage.setItem(CUSTOM_DATASET_STORAGE_KEY, JSON.stringify(dataset));
     } catch {
       // ignore
     }
-    navigate('/?source=custom');
+
+    const slug = generateBoardSlug('t');
+    const saved = await saveBoardToDb({
+      slug,
+      dataset,
+      matchDate: draft.matchDate,
+      location: draft.location,
+      tournamentType: draft.tournamentType,
+    });
+    setLaunching(false);
+
+    if (saved.ok) {
+      navigate(`/?t=${encodeURIComponent(slug)}`);
+    } else {
+      navigate('/?source=custom');
+    }
   };
 
   return (
@@ -233,9 +252,11 @@ export function TournamentBuilder() {
 
           <button
             onClick={handleLaunchTournament}
-            className="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs md:text-sm font-black inline-flex items-center gap-1.5 shadow transition"
+            disabled={launching}
+            className="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs md:text-sm font-black inline-flex items-center gap-1.5 shadow transition disabled:opacity-60"
           >
-            <Rocket className="w-4 h-4" /> 예선·본선 보드 실행 ({draft.applicants.length}명/팀)
+            <Rocket className="w-4 h-4" />{' '}
+            {launching ? 'DB 저장 중...' : `예선·본선 보드 실행 (${draft.applicants.length}명/팀)`}
           </button>
         </div>
       </header>
@@ -827,9 +848,11 @@ export function TournamentBuilder() {
                 </button>
                 <button
                   onClick={handleLaunchTournament}
-                  className="h-11 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center gap-2 shadow-lg transition"
+                  disabled={launching}
+                  className="h-11 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center gap-2 shadow-lg transition disabled:opacity-60"
                 >
-                  <Rocket className="w-4 h-4" /> 이 대회로 예선·본선 실시간 보드 실행!
+                  <Rocket className="w-4 h-4" />{' '}
+                  {launching ? 'Supabase DB 저장 및 실행 중...' : '이 대회 저장 및 실시간 보드 실행!'}
                 </button>
               </div>
             </div>

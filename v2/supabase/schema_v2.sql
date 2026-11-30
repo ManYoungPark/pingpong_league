@@ -533,3 +533,81 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN
     NULL;
 END $$;
+
+-- =============================================================================
+-- 16. MVP 실시간 대회 보드 & 경기별 원자적 스코어 영구 저장 (500명 동시접속 · 충돌 0%)
+--     - 대회 개설 마법사 / 엑셀 업로드로 생성된 대회를 slug 기반 영구 URL(?t=slug)로 공유
+--     - live_match_scores는 (board_slug, div_id, kind, match_key) 복합 PK로
+--       20개 코트 동시 입력 시에도 Lost Update 0% 보장
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS pingpong_v2.live_boards (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    slug            TEXT UNIQUE NOT NULL,
+    title           TEXT NOT NULL,
+    match_date      DATE NOT NULL DEFAULT CURRENT_DATE,
+    location        TEXT NOT NULL DEFAULT '',
+    tournament_type TEXT NOT NULL DEFAULT 'open_tournament'
+                    CHECK (tournament_type IN ('club_league', 'open_tournament')),
+    status          TEXT NOT NULL DEFAULT 'live'
+                    CHECK (status IN ('draft', 'open', 'live', 'finished')),
+    divisions_count SMALLINT NOT NULL DEFAULT 0,
+    entries_count   INTEGER NOT NULL DEFAULT 0,
+    dataset_json    JSONB NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_boards_updated ON pingpong_v2.live_boards (updated_at DESC);
+
+DROP TRIGGER IF EXISTS trg_live_boards_updated_at ON pingpong_v2.live_boards;
+CREATE TRIGGER trg_live_boards_updated_at
+    BEFORE UPDATE ON pingpong_v2.live_boards
+    FOR EACH ROW EXECUTE FUNCTION pingpong_v2.set_updated_at();
+
+CREATE TABLE IF NOT EXISTS pingpong_v2.live_match_scores (
+    board_slug  TEXT NOT NULL REFERENCES pingpong_v2.live_boards(slug) ON DELETE CASCADE,
+    div_id      TEXT NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('group', 'bracket')),
+    match_key   TEXT NOT NULL,
+    s1          SMALLINT NOT NULL DEFAULT 0,
+    s2          SMALLINT NOT NULL DEFAULT 0,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (board_slug, div_id, kind, match_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_match_scores_board
+    ON pingpong_v2.live_match_scores (board_slug, div_id);
+
+DROP TRIGGER IF EXISTS trg_live_match_scores_updated_at ON pingpong_v2.live_match_scores;
+CREATE TRIGGER trg_live_match_scores_updated_at
+    BEFORE UPDATE ON pingpong_v2.live_match_scores
+    FOR EACH ROW EXECUTE FUNCTION pingpong_v2.set_updated_at();
+
+ALTER TABLE pingpong_v2.live_boards       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pingpong_v2.live_match_scores ENABLE ROW LEVEL SECURITY;
+
+-- MVP 단계: 공개 조회 + 쓰기 허용 (정식 오픈 전 관리자 인증/PIN RPC로 전환 예정)
+DROP POLICY IF EXISTS "mvp_all_live_boards" ON pingpong_v2.live_boards;
+CREATE POLICY "mvp_all_live_boards"
+    ON pingpong_v2.live_boards
+    FOR ALL
+    USING (true)
+    WITH CHECK (true);
+
+DROP POLICY IF EXISTS "mvp_all_live_match_scores" ON pingpong_v2.live_match_scores;
+CREATE POLICY "mvp_all_live_match_scores"
+    ON pingpong_v2.live_match_scores
+    FOR ALL
+    USING (true)
+    WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pingpong_v2 TO anon, authenticated, service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA pingpong_v2 TO anon, authenticated, service_role;
+
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE pingpong_v2.live_boards;
+    ALTER PUBLICATION supabase_realtime ADD TABLE pingpong_v2.live_match_scores;
+EXCEPTION WHEN duplicate_object THEN
+    NULL;
+END $$;

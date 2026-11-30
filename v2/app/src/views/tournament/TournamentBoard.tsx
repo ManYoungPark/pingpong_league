@@ -19,9 +19,20 @@ import {
   Printer,
   PlusCircle,
   Camera,
+  Database,
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
 import { CUSTOM_DATASET_STORAGE_KEY } from '../../core/engine/autoDraw';
+import {
+  checkLiveBoardsDb,
+  clearBoardScoresInDb,
+  generateBoardSlug,
+  loadBoardBySlug,
+  loadBoardScoresOnly,
+  saveBoardToDb,
+  upsertBulkScoresToDb,
+  upsertMatchScoreToDb,
+} from '../../core/boardRepository';
 import { parseTournamentExcel } from '../../core/excelParser';
 import {
   connectLiveRoom,
@@ -46,6 +57,7 @@ import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournam
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { AiScoresheetModal } from '../../components/tournament/AiScoresheetModal';
+import { SavedBoardsModal } from '../../components/tournament/SavedBoardsModal';
 import { BracketTreeView } from './BracketTreeView';
 
 const DEFAULT_DATASET = rawDataset as DaejeonTournamentDataset;
@@ -118,12 +130,18 @@ export function TournamentBoard() {
   const [dashboardOpen, setDashboardOpen] = useState<boolean>(false);
   const [printOpen, setPrintOpen] = useState<boolean>(false);
   const [aiScanOpen, setAiScanOpen] = useState<boolean>(false);
+  const [savedBoardsOpen, setSavedBoardsOpen] = useState<boolean>(false);
+  const [dbConnected, setDbConnected] = useState<boolean>(false);
+  const boardEnsuredRef = useRef<Set<string>>(new Set());
 
-  // 실시간 동기화 방 ID (기본 대전협회장배는 고정 방 ID, 업로드 엑셀은 파일명 기반)
+  const urlBoardSlug = searchParams.get('t');
+
+  // 실시간 동기화 방 ID & DB 슬러그 (?t=slug 우선, 기본 대전협회장배는 고정 ID)
   const roomId = useMemo(() => {
+    if (urlBoardSlug) return urlBoardSlug;
     if (!isUploadedData) return 'daejeon_8th_live';
     return `excel_${dataset.tournamentTitle.replace(/[^a-zA-Z0-9가-힣]/g, '').slice(0, 24) || 'custom'}`;
-  }, [isUploadedData, dataset.tournamentTitle]);
+  }, [urlBoardSlug, isUploadedData, dataset.tournamentTitle]);
 
   // 부문별 예선 스코어 & 본선 스코어 저장 (localStorage 복구 + Supabase Realtime 실시간 전 기기 동기화!)
   const [groupScoresByDiv, setGroupScoresByDiv] = useState<
@@ -220,6 +238,82 @@ export function TournamentBoard() {
     };
   }, [roomId, isHost]);
 
+  // Supabase pingpong_v2 DB 연결 확인 및 ?t=slug 대회/스코어 자동 로드
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const health = await checkLiveBoardsDb();
+      if (cancelled) return;
+      setDbConnected(health.connected);
+      if (!health.connected) return;
+
+      if (urlBoardSlug) {
+        const res = await loadBoardBySlug(urlBoardSlug);
+        if (cancelled) return;
+        if (res.ok && res.data) {
+          const loaded = res.data;
+          boardEnsuredRef.current.add(urlBoardSlug);
+          setDataset(loaded.dataset);
+          setIsUploadedData(urlBoardSlug !== 'daejeon_8th_live');
+          const firstDiv = loaded.dataset.divisions[0];
+          if (firstDiv) {
+            if (firstDiv.eventType === 'team') setCatFilter('team');
+            else if (firstDiv.gender === '여') setCatFilter('singles_f');
+            else setCatFilter('singles_m');
+            setSelectedDivId(firstDiv.id);
+          }
+          latestScoresRef.current = {
+            groupScoresByDiv: loaded.groupScoresByDiv,
+            bracketScoresByDiv: loaded.bracketScoresByDiv,
+            updatedAt: Date.now(),
+          };
+          setGroupScoresByDiv(loaded.groupScoresByDiv);
+          setBracketScoresByDiv(loaded.bracketScoresByDiv);
+          saveLocalScores(urlBoardSlug, loaded.groupScoresByDiv, loaded.bracketScoresByDiv);
+          setSyncFlashMsg(`☁️ DB에서 "${loaded.summary.title}" 대회를 불러왔습니다`);
+          setTimeout(() => setSyncFlashMsg(null), 2600);
+        } else if (res.error) {
+          setUploadNotice({ type: 'err', msg: `DB 로드 실패: ${res.error}` });
+        }
+      } else if (!isUploadedData) {
+        const scoresRes = await loadBoardScoresOnly('daejeon_8th_live');
+        if (cancelled || !scoresRes.ok) return;
+        const hasAny =
+          Object.keys(scoresRes.groupScoresByDiv).length > 0 ||
+          Object.keys(scoresRes.bracketScoresByDiv).length > 0;
+        if (hasAny) {
+          boardEnsuredRef.current.add('daejeon_8th_live');
+          latestScoresRef.current = {
+            groupScoresByDiv: scoresRes.groupScoresByDiv,
+            bracketScoresByDiv: scoresRes.bracketScoresByDiv,
+            updatedAt: Date.now(),
+          };
+          setGroupScoresByDiv(scoresRes.groupScoresByDiv);
+          setBracketScoresByDiv(scoresRes.bracketScoresByDiv);
+          saveLocalScores(
+            'daejeon_8th_live',
+            scoresRes.groupScoresByDiv,
+            scoresRes.bracketScoresByDiv
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [urlBoardSlug, isUploadedData]);
+
+  const ensureBoardSavedInDb = async (slug: string, ds: DaejeonTournamentDataset): Promise<boolean> => {
+    if (!dbConnected) return false;
+    if (boardEnsuredRef.current.has(slug)) return true;
+    const saved = await saveBoardToDb({ slug, dataset: ds });
+    if (saved.ok) {
+      boardEnsuredRef.current.add(slug);
+      return true;
+    }
+    return false;
+  };
+
   const commitFullScores = (
     nextGroup: Record<string, Record<string, GroupMatchScore>>,
     nextBracket: Record<string, Record<string, GroupMatchScore>>
@@ -232,6 +326,11 @@ export function TournamentBoard() {
     setGroupScoresByDiv(nextGroup);
     setBracketScoresByDiv(nextBracket);
     liveRoomRef.current?.broadcastFullScores(nextGroup, nextBracket);
+    if (dbConnected) {
+      void ensureBoardSavedInDb(roomId, dataset).then((ok) => {
+        if (ok) void upsertBulkScoresToDb(roomId, nextGroup, nextBracket);
+      });
+    }
   };
 
   const requestScoreModal = (target: ScoreModalTarget) => {
@@ -319,9 +418,21 @@ export function TournamentBoard() {
         (s, d) => s + d.groups.reduce((gs, g) => gs + g.entries.length, 0),
         0
       );
+
+      let savedSuffix = '';
+      if (dbConnected) {
+        const slug = generateBoardSlug('xl');
+        const saved = await saveBoardToDb({ slug, dataset: parsed });
+        if (saved.ok) {
+          boardEnsuredRef.current.add(slug);
+          setSearchParams({ t: slug });
+          savedSuffix = ` · ☁️ DB 저장됨 (?t=${slug})`;
+        }
+      }
+
       setUploadNotice({
         type: 'ok',
-        msg: `"${file.name}" 불러오기 완료 (${parsed.divisions.length}개 종목 · ${totalEntries.toLocaleString()}명/팀)`,
+        msg: `"${file.name}" 불러오기 완료 (${parsed.divisions.length}개 종목 · ${totalEntries.toLocaleString()}명/팀)${savedSuffix}`,
       });
     } catch (err) {
       setUploadNotice({
@@ -335,7 +446,7 @@ export function TournamentBoard() {
     setDataset(DEFAULT_DATASET);
     setIsUploadedData(false);
     setUploadNotice(null);
-    if (searchParams.get('source')) {
+    if (searchParams.get('source') || searchParams.get('t')) {
       setSearchParams({});
     }
     setGroupScoresByDiv({});
@@ -465,6 +576,11 @@ export function TournamentBoard() {
         nextGroup,
         bracketScoresByDiv
       );
+      if (dbConnected) {
+        void ensureBoardSavedInDb(roomId, dataset).then((ok) => {
+          if (ok) void upsertMatchScoreToDb(roomId, currentDiv.id, 'group', scoreModal.key, { s1, s2 });
+        });
+      }
     } else {
       const nextBracket = {
         ...bracketScoresByDiv,
@@ -487,6 +603,11 @@ export function TournamentBoard() {
         groupScoresByDiv,
         nextBracket
       );
+      if (dbConnected) {
+        void ensureBoardSavedInDb(roomId, dataset).then((ok) => {
+          if (ok) void upsertMatchScoreToDb(roomId, currentDiv.id, 'bracket', scoreModal.key, { s1, s2 });
+        });
+      }
     }
     setScoreModal(null);
   };
@@ -519,6 +640,9 @@ export function TournamentBoard() {
     const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: {} };
     const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: {} };
     commitFullScores(nextGroup, nextBracket);
+    if (dbConnected) {
+      void clearBoardScoresInDb(roomId, currentDiv.id);
+    }
   };
 
   return (
@@ -594,6 +718,20 @@ export function TournamentBoard() {
               >
                 <PlusCircle className="w-3.5 h-3.5" /> 대회 개설
               </Link>
+
+              {/* 🗄️ Supabase DB 저장된 대회 목록 · 전환 · 공유 링크 */}
+              <button
+                onClick={() => setSavedBoardsOpen(true)}
+                className="inline-flex items-center gap-1 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-black px-3 py-2 rounded-lg transition shadow-sm"
+                title="Supabase DB에 저장된 대회 목록 확인, 전환 및 공유 링크 복사"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    dbConnected ? 'bg-emerald-500' : 'bg-amber-400'
+                  }`}
+                />
+                <Database className="w-3.5 h-3.5 text-indigo-600" /> 대회 목록
+              </button>
 
               {/* 📊 대회 접수·진행 현황 대시보드 & 4시트 엑셀(.xlsx) 다운로드 */}
               <button
@@ -1013,6 +1151,32 @@ export function TournamentBoard() {
               block: 'center',
             });
           }, 120);
+        }}
+      />
+
+      {/* 🗄️ Supabase DB 저장 대회 목록 모달 */}
+      <SavedBoardsModal
+        open={savedBoardsOpen}
+        onClose={() => setSavedBoardsOpen(false)}
+        currentSlug={roomId}
+        currentTitle={dataset.tournamentTitle}
+        isHost={isHost}
+        onSelectDefault={restoreDefaultDataset}
+        onSelectBoard={(slug) => {
+          setSearchParams({ t: slug });
+        }}
+        onSaveCurrentToDb={async () => {
+          const slug = roomId === 'daejeon_8th_live' ? 'daejeon_8th_live' : urlBoardSlug || generateBoardSlug('t');
+          const saved = await saveBoardToDb({ slug, dataset });
+          if (saved.ok) {
+            boardEnsuredRef.current.add(slug);
+            await upsertBulkScoresToDb(slug, groupScoresByDiv, bracketScoresByDiv);
+            if (slug !== 'daejeon_8th_live' && slug !== urlBoardSlug) {
+              setSearchParams({ t: slug });
+            }
+            setSyncFlashMsg(`☁️ "${dataset.tournamentTitle}" 대회 및 스코어가 DB에 저장되었습니다!`);
+            setTimeout(() => setSyncFlashMsg(null), 2600);
+          }
         }}
       />
 
