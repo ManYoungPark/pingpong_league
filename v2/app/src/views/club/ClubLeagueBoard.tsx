@@ -79,6 +79,7 @@ import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { ClubAnalyticsDashboard } from '../../components/club/ClubAnalyticsDashboard';
 import { ClubRoundRobinMatrix } from '../../components/club/ClubRoundRobinMatrix';
 import { ClubMemberManagerModal } from '../../components/club/ClubMemberManagerModal';
+import { HwatuDrawModal, type HwatuDrawSession } from '../../components/club/HwatuDrawModal';
 
 const CLUB_PIN = '1111';
 const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
@@ -166,10 +167,10 @@ export function ClubLeagueBoard() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
-  // 출석 체크 & 조편성 상태
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(members.filter((m) => m.active).slice(0, 16).map((m) => m.id))
-  );
+  // 출석 체크 & 조편성 상태 (초기 선택 0명 — 실제 체크한 회원만 정확히 카운트)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [memberSort, setMemberSort] = useState<'name' | 'grade'>('name');
+  const [hwatuSession, setHwatuSession] = useState<HwatuDrawSession | null>(null);
   const [groupCount, setGroupCount] = useState<number>(4);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberGrade, setNewMemberGrade] = useState('5부');
@@ -784,26 +785,14 @@ export function ClubLeagueBoard() {
     });
   };
 
-  // 자동 조편성 실행 (부수 균등 / 완전 랜덤 / 월례대회 부수별)
-  const runClubAutoDraw = async (mode: 'balanced' | 'random' | 'monthly') => {
-    if (!isOfficer) {
-      setPinModalOpen(true);
-      return;
-    }
-    const attendees = members.filter((m) => selectedIds.has(m.id));
-    if (attendees.length < 4) {
-      alert('최소 4명 이상 출석 체크해 주세요!');
-      return;
-    }
-    const nextGroups =
-      mode === 'monthly'
-        ? buildMonthlyLevelGroups(attendees, groupCount, clubName)
-        : buildBalancedClubGroups(attendees, groupCount, clubName, mode);
-    const nextTitle =
-      mode === 'monthly'
-        ? `${new Date(matchDate).getMonth() + 1}월 월례대회 (부수별)`
-        : leagueTitle;
-    if (mode === 'monthly') setLeagueTitle(nextTitle);
+  // 조편성 최종 확정 + DB 저장
+  const commitDrawnGroups = async (
+    nextGroups: RawGroup[],
+    modeLabel: string,
+    overrideTitle?: string
+  ) => {
+    const nextTitle = overrideTitle || leagueTitle;
+    if (overrideTitle) setLeagueTitle(overrideTitle);
 
     setGroups(nextGroups);
     setGroupScores({});
@@ -813,6 +802,7 @@ export function ClubLeagueBoard() {
     setExpandedGroups({});
     setMainTab('group');
 
+    const totalPlayers = nextGroups.reduce((sum, g) => sum + g.entries.length, 0);
     const nextDs = clubLeagueToDataset(clubName, nextTitle, matchDate, nextGroups);
     boardEnsuredRef.current.delete(boardSlug);
     if (dbConnected) {
@@ -827,9 +817,42 @@ export function ClubLeagueBoard() {
       boardEnsuredRef.current.add(boardSlug);
     }
     saveLocalScores(boardSlug, { 'club-main': {} }, { 'club-main': {} });
-    const modeLabel =
-      mode === 'monthly' ? '월례대회 부수별' : mode === 'balanced' ? '부수 균등' : '완전 랜덤';
-    flash(`✅ ${attendees.length}명 → ${nextGroups.length}개 조 (${modeLabel}) 조편성 & DB 저장 완료!`);
+    flash(`✅ ${totalPlayers}명 → ${nextGroups.length}개 조 (${modeLabel}) 조편성 & DB 저장 완료!`);
+  };
+
+  // 자동 조편성 실행 (부수 균등 / 완전 랜덤 -> 🎴 고스톱 화투 뽑기 연출! / 월례대회 부수별 -> 즉시 배정)
+  const runClubAutoDraw = async (mode: 'balanced' | 'random' | 'monthly') => {
+    if (!isOfficer) {
+      setPinModalOpen(true);
+      return;
+    }
+    const attendees = members.filter((m) => selectedIds.has(m.id));
+    if (attendees.length < 4) {
+      alert('최소 4명 이상 출석 체크해 주세요!');
+      return;
+    }
+    const nextGroups =
+      mode === 'monthly'
+        ? buildMonthlyLevelGroups(attendees, groupCount, clubName)
+        : buildBalancedClubGroups(attendees, groupCount, clubName, mode);
+
+    if (mode === 'monthly') {
+      const nextTitle = `${new Date(matchDate).getMonth() + 1}월 월례대회 (부수별)`;
+      await commitDrawnGroups(nextGroups, '월례대회 부수별', nextTitle);
+      return;
+    }
+
+    // 부수 균등 & 완전 랜덤 -> 🎴 화투 조 뽑기! (배정된 조는 유지하되 뽑기 순서만 랜덤 셔플)
+    const queue: { entry: RawEntry; targetGroupNo: number }[] = [];
+    nextGroups.forEach((g) => {
+      g.entries.forEach((entry) => queue.push({ entry, targetGroupNo: g.groupNo }));
+    });
+    for (let i = queue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+    const modeLabel = mode === 'balanced' ? '부수 균등' : '완전 랜덤';
+    setHwatuSession({ modeLabel, groups: nextGroups, queue });
   };
 
   // 스코어 입력/삭제
@@ -979,10 +1002,21 @@ export function ClubLeagueBoard() {
     [groups, groupScores]
   );
 
-  const visibleMembers = useMemo(
-    () => members.filter((m) => showInactive || m.active),
-    [members, showInactive]
+  // 실제 등록 회원 기준 정확한 선택 인원 카운트 (유령 ID 카운트 방지)
+  const selectedCount = useMemo(
+    () => members.filter((m) => selectedIds.has(m.id)).length,
+    [members, selectedIds]
   );
+
+  const visibleMembers = useMemo(() => {
+    const filtered = members.filter((m) => showInactive || m.active);
+    return [...filtered].sort((a, b) => {
+      if (memberSort === 'grade') {
+        if (a.gradeNum !== b.gradeNum) return a.gradeNum - b.gradeNum;
+      }
+      return a.name.localeCompare(b.name, 'ko');
+    });
+  }, [members, showInactive, memberSort]);
 
   return (
     <div className="min-h-screen bg-slate-100 pb-16">
@@ -1079,7 +1113,7 @@ export function ClubLeagueBoard() {
               mainTab === 'setup' ? 'bg-white text-indigo-700 shadow' : 'text-slate-600'
             }`}
           >
-            <Users className="w-4 h-4" /> 출석 · 조편성 ({selectedIds.size})
+            <Users className="w-4 h-4" /> 출석 · 조편성 ({selectedCount})
           </button>
           <button
             onClick={() => setMainTab('group')}
@@ -1136,8 +1170,8 @@ export function ClubLeagueBoard() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-black text-slate-500 mb-1">
-                    예선 조 개수 (출석 {selectedIds.size}명 → 조당 약{' '}
-                    {groupCount ? (selectedIds.size / groupCount).toFixed(1) : 0}명)
+                    예선 조 개수 (출석 {selectedCount}명 → 조당 약{' '}
+                    {groupCount ? (selectedCount / groupCount).toFixed(1) : 0}명)
                   </label>
                   <div className="flex gap-1">
                     {[2, 3, 4, 5, 6, 8].map((n) => (
@@ -1193,7 +1227,7 @@ export function ClubLeagueBoard() {
                     onClick={() => runClubAutoDraw('balanced')}
                     className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5 shadow"
                   >
-                    <Shuffle className="w-4 h-4" /> ⚖️ 부수 균등 편성 ({selectedIds.size}명)
+                    <Shuffle className="w-4 h-4" /> 🎴 부수 균등 편성 ({selectedCount}명)
                   </button>
                   <button
                     type="button"
@@ -1208,7 +1242,7 @@ export function ClubLeagueBoard() {
                     onClick={() => runClubAutoDraw('random')}
                     className="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-black inline-flex items-center gap-1.5"
                   >
-                    <Dices className="w-4 h-4" /> 완전 랜덤
+                    <Dices className="w-4 h-4" /> 🎴 완전 랜덤
                   </button>
                 </div>
               </div>
@@ -1249,14 +1283,40 @@ export function ClubLeagueBoard() {
               </form>
             )}
 
-            {/* 출석 체크 & 자체 부수 그리드 */}
+            {/* 출석 체크 그리드 (부수 읽기 전용 · 가나다순/부수순 정렬 · 활동 글자 제거) */}
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-black text-slate-700 mb-2.5 flex items-center justify-between">
-                <span>
-                  <UserCheck className="w-4 h-4 inline text-indigo-600 mr-1" />
-                  오늘 출석 회원 체크 (클릭하여 선택 · 자체 부수 독립 관리)
-                </span>
-                <span className="text-indigo-600">{selectedIds.size}명 선택됨</span>
+              <div className="text-xs font-black text-slate-700 mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    <UserCheck className="w-4 h-4 inline text-indigo-600 mr-1" />
+                    오늘 출석 회원 체크 (클릭하여 선택)
+                  </span>
+                  <div className="inline-flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMemberSort('name')}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-black transition ${
+                        memberSort === 'name'
+                          ? 'bg-white text-indigo-700 shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      가나다순
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMemberSort('grade')}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-black transition ${
+                        memberSort === 'grade'
+                          ? 'bg-white text-indigo-700 shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      부수순
+                    </button>
+                  </div>
+                </div>
+                <span className="text-indigo-600">{selectedCount}명 선택됨</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
                 {visibleMembers.map((m) => {
@@ -1286,36 +1346,16 @@ export function ClubLeagueBoard() {
                         <span className="text-xs font-black text-slate-900 truncate">{m.name}</span>
                       </div>
 
-                      {isOfficer ? (
-                        <div
-                          className="flex items-center gap-1 shrink-0"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <select
-                            value={m.grade}
-                            onChange={(e) => updateMemberGrade(m.id, e.target.value)}
-                            className="h-6 px-1 rounded border border-slate-200 bg-white text-[10px] font-black text-blue-700"
-                          >
-                            {CLUB_GRADE_OPTIONS.map((g) => (
-                              <option key={g.label} value={g.label}>
-                                {g.label}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => toggleMemberActive(m.id)}
-                            className="text-[9px] font-bold text-slate-400 hover:text-slate-700"
-                            title={m.active ? '휴면으로 변경' : '활동회원으로 복구'}
-                          >
-                            {m.active ? '활동' : '휴면'}
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[10px] font-extrabold text-blue-600 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!m.active && (
+                          <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-slate-200 text-slate-500">
+                            휴면
+                          </span>
+                        )}
+                        <span className="text-[11px] font-extrabold text-blue-600 px-1.5 py-0.5 rounded-md bg-blue-50/80">
                           {m.grade}
                         </span>
-                      )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1515,6 +1555,16 @@ export function ClubLeagueBoard() {
           />
         )}
       </main>
+
+      {/* 🎴 고스톱(화투) 순차 조 뽑기 모달 */}
+      <HwatuDrawModal
+        session={hwatuSession}
+        onComplete={(drawnGroups, modeLabel) => {
+          setHwatuSession(null);
+          void commitDrawnGroups(drawnGroups, modeLabel);
+        }}
+        onCancel={() => setHwatuSession(null)}
+      />
 
       {/* 동호회별 독립 회원 명단 & 자체 부수 DB 관리 모달 */}
       <ClubMemberManagerModal
