@@ -37,8 +37,8 @@ const SLOT_PITCH = 40; // 1라운드 개별 선수 박스 세로 간격 (1박스
 const CONN_W = 24; // 정통 ┐/┘ 포크 연결선 폭
 const BADGE_COL_W = 44; // 좌/우 외곽 입상 배지 여백
 const CENTER_GAP = 64; // 좌우 대칭 모드 중앙 결승 연결 구간 폭
-const CHAMP_W = 196; // 우승·준우승·공동 3등 입상 박스 폭
-const CHAMP_H = 98;
+const CHAMP_W = 240; // 우승·준우승·공동 3등 입상 박스 폭
+const CHAMP_H = 128;
 
 export function BracketTreeView({
   rounds,
@@ -1147,7 +1147,7 @@ export function BracketTreeView({
               </button>
             )}
 
-            {/* 최종 입상 박스 (우승 / 준우승 / 공동 3등 · 공동우승 지원) */}
+            {/* 최종 입상 박스 (우승 / 준우승 / 공동 3등 · 가운데 정렬 + 우승 강조) */}
             <div
               style={{
                 position: 'absolute',
@@ -1156,45 +1156,52 @@ export function BracketTreeView({
                 width: `${CHAMP_W}px`,
                 height: `${CHAMP_H}px`,
               }}
-              className={`rounded-md border-2 flex flex-col justify-center px-2.5 py-1.5 shadow-sm overflow-hidden ${
+              className={`rounded-xl border-2 flex flex-col justify-center items-center text-center px-3 py-2 shadow-md overflow-hidden ${
                 podium.champion || podium.semis.length > 0
                   ? 'bg-gradient-to-br from-amber-50 via-yellow-50 to-amber-100 border-amber-500 text-slate-900'
                   : 'bg-white border-dashed border-slate-300 text-slate-400'
               }`}
             >
               {podium.champion || podium.semis.length > 0 ? (
-                <div className="space-y-1 text-[11px] leading-tight">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black shrink-0">
+                <div className="w-full space-y-1.5">
+                  {/* 우승 / 공동우승 (가장 크게 강조!) */}
+                  <div className="flex items-center justify-center gap-1.5 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-red-600 text-white text-xs font-black shrink-0 shadow-xs">
                       {podium.coChampions?.length === 2 ? '🏆 공동우승' : '🏆 우승'}
                     </span>
-                    <span className="font-black text-slate-900 truncate">
+                    <span
+                      className={`font-black text-red-700 truncate leading-tight ${
+                        podium.coChampions?.length === 2 ? 'text-base' : 'text-lg'
+                      }`}
+                    >
                       {podium.coChampions?.length === 2
                         ? `${podium.coChampions[0].name} · ${podium.coChampions[1].name}`
                         : podium.champion
-                        ? `${podium.champion.name} ${podium.champion.grade}`
+                        ? `${podium.champion.name}${podium.champion.grade ? ` ${podium.champion.grade}` : ''}`
                         : '대기 중'}
                     </span>
                   </div>
 
+                  {/* 준우승 */}
                   {!(podium.coChampions?.length === 2) && (
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-black shrink-0">
+                    <div className="flex items-center justify-center gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[11px] font-black shrink-0">
                         🥈 준우승
                       </span>
-                      <span className="font-extrabold text-slate-800 truncate">
+                      <span className="text-sm font-extrabold text-slate-900 truncate leading-tight">
                         {podium.runnerUp
-                          ? `${podium.runnerUp.name} ${podium.runnerUp.grade}`
+                          ? `${podium.runnerUp.name}${podium.runnerUp.grade ? ` ${podium.runnerUp.grade}` : ''}`
                           : '대기 중'}
                       </span>
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black shrink-0">
+                  {/* 공동 3등 */}
+                  <div className="flex items-center justify-center gap-1.5 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10.5px] font-black shrink-0">
                       🥉 공동 3등
                     </span>
-                    <span className="font-bold text-slate-700 truncate">
+                    <span className="text-[13px] font-bold text-slate-700 truncate leading-tight">
                       {podium.semis.length > 0
                         ? podium.semis.map((e) => e.name).join(' · ')
                         : '대기 중'}
@@ -1203,8 +1210,8 @@ export function BracketTreeView({
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center text-center">
-                  <Trophy className="w-4 h-4 mb-1 text-slate-300" />
-                  <div className="text-[11px] font-bold">우승 · 준우승 · 공동 3등</div>
+                  <Trophy className="w-5 h-5 mb-1 text-slate-300" />
+                  <div className="text-xs font-bold">우승 · 준우승 · 공동 3등</div>
                 </div>
               )}
             </div>
