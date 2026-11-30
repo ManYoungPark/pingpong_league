@@ -522,6 +522,9 @@ export interface ClubCumulativeDbData {
   leagueCount: number;
   placements: Array<{
     board_slug: string;
+    div_id: string;
+    div_title: string;
+    board_title: string;
     entry_name: string;
     placement: string;
     medal_points: number;
@@ -553,32 +556,56 @@ export interface ClubCumulativeDbData {
   }>;
 }
 
-/** 특정 동호회(club-{slug}-%)의 역대 누적 통계(입상·개인전적·상대전적) 일괄 조회 */
+async function fetchAllByPrefix<T>(
+  table: string,
+  columns: string,
+  prefix: string
+): Promise<{ ok: boolean; rows: T[] }> {
+  const PAGE = 1000;
+  const rows: T[] = [];
+  for (let offset = 0; offset < 50000; offset += PAGE) {
+    const { data, error } = await sbV2
+      .from(table)
+      .select(columns)
+      .like('board_slug', prefix)
+      .range(offset, offset + PAGE - 1);
+    if (error) return { ok: false, rows: [] };
+    const chunk = (data || []) as T[];
+    rows.push(...chunk);
+    if (chunk.length < PAGE) break;
+  }
+  return { ok: true, rows };
+}
+
+/** 특정 동호회(club-{slug}-%)의 역대 누적 통계(입상·개인전적·상대전적) 전체 페이지네이션 일괄 조회 */
 export async function loadClubCumulativeStats(clubSlug: string): Promise<ClubCumulativeDbData> {
   const prefix = `club-${clubSlug}-%`;
   try {
     const [pRes, sRes, hRes] = await Promise.all([
-      sbV2
-        .from('board_placements')
-        .select('board_slug, entry_name, placement, medal_points, match_date')
-        .like('board_slug', prefix),
-      sbV2
-        .from('player_board_stats')
-        .select('board_slug, player_name, grade, played, wins, losses, sets_won, sets_lost, best_placement, match_date')
-        .like('board_slug', prefix),
-      sbV2
-        .from('head_to_head_logs')
-        .select('board_slug, kind, round_label, p1_name, p2_name, s1, s2, winner_name, is_co_champion, match_date')
-        .like('board_slug', prefix),
+      fetchAllByPrefix<ClubCumulativeDbData['placements'][number]>(
+        'board_placements',
+        'board_slug, div_id, div_title, board_title, entry_name, placement, medal_points, match_date',
+        prefix
+      ),
+      fetchAllByPrefix<ClubCumulativeDbData['playerRows'][number]>(
+        'player_board_stats',
+        'board_slug, player_name, grade, played, wins, losses, sets_won, sets_lost, best_placement, match_date',
+        prefix
+      ),
+      fetchAllByPrefix<ClubCumulativeDbData['h2hRows'][number]>(
+        'head_to_head_logs',
+        'board_slug, kind, round_label, p1_name, p2_name, s1, s2, winner_name, is_co_champion, match_date',
+        prefix
+      ),
     ]);
 
-    if (pRes.error || sRes.error || hRes.error) {
+    if (!pRes.ok || !sRes.ok || !hRes.ok) {
       return { connected: false, leagueCount: 0, placements: [], playerRows: [], h2hRows: [] };
     }
 
-    const placements = (pRes.data || []) as ClubCumulativeDbData['placements'];
-    const playerRows = (sRes.data || []) as ClubCumulativeDbData['playerRows'];
-    const h2hRows = (hRes.data || []) as ClubCumulativeDbData['h2hRows'];
+    const placements = pRes.rows;
+    const playerRows = sRes.rows;
+    const h2hRows = hRes.rows;
 
     const slugs = new Set<string>();
     placements.forEach((x) => slugs.add(x.board_slug));
