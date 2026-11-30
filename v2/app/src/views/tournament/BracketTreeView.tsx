@@ -228,18 +228,33 @@ export function BracketTreeView({
     return centerY;
   };
 
+  const getLoserExitY = (m: BracketMatch | undefined, centerY: number) => {
+    if (!m?.winner) return null;
+    if (m.winner === m.slot1) return centerY + 18;
+    if (m.winner === m.slot2) return centerY - 18;
+    return null;
+  };
+
+  // 선 색상 규칙: 4강 이상(우승=빨강, 준우승=파랑, 4강=초록) 전용 색, 일반 승자=주황 실선, 탈락=회색 점선
   const getLineStyle = (winnerId: string | null, matchId?: string) => {
     if (activeTrackId && winnerId === activeTrackId) {
-      return { stroke: '#e11d48', width: 3.8, priority: 4 };
+      return { stroke: '#db2777', width: 3.8, priority: 5 };
     }
     if (activeTrackId && matchId && trackedOpponentMatchIds.has(matchId)) {
-      return { stroke: '#9333ea', width: 2.8, priority: 3 };
+      return { stroke: '#9333ea', width: 2.8, priority: 4 };
     }
-    if (championId && winnerId === championId) {
-      return { stroke: '#f59e0b', width: 3.4, priority: 2 };
+    const rank = winnerId ? placementMap.get(winnerId) : undefined;
+    if (rank === '우승') {
+      return { stroke: '#dc2626', width: 3.6, priority: 4 };
+    }
+    if (rank === '준우승') {
+      return { stroke: '#2563eb', width: 3.1, priority: 3 };
+    }
+    if (rank === '4강') {
+      return { stroke: '#059669', width: 2.7, priority: 2 };
     }
     if (winnerId) {
-      return { stroke: '#2563eb', width: 2.2, priority: 1 };
+      return { stroke: '#ea580c', width: 2.1, priority: 1 };
     }
     return { stroke: '#cbd5e1', width: 1.4, priority: 0 };
   };
@@ -339,21 +354,20 @@ export function BracketTreeView({
       {/* Color Legend + In-Tree Player Search Bar */}
       <div className="px-4 py-2 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 h-1 rounded-full bg-amber-500 inline-block" /> 우승자 경로
+          <span className="inline-flex items-center gap-1.5 text-red-700">
+            <span className="w-4 h-1 rounded-full bg-red-600 inline-block" /> 우승
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 h-1 rounded-full bg-blue-600 inline-block" /> 승자(진출)
+          <span className="inline-flex items-center gap-1.5 text-blue-700">
+            <span className="w-4 h-1 rounded-full bg-blue-600 inline-block" /> 준우승
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded bg-slate-200 border border-slate-400 inline-block" />
-            <span className="text-slate-700">탈락</span>
+          <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <span className="w-4 h-1 rounded-full bg-emerald-600 inline-block" /> 4강
           </span>
-          <span className="inline-flex items-center gap-1.5 text-rose-600">
-            <span className="w-4 h-1 rounded-full bg-rose-600 inline-block" /> 선택 선수 경로
+          <span className="inline-flex items-center gap-1.5 text-orange-700">
+            <span className="w-4 h-1 rounded-full bg-orange-600 inline-block" /> 승자(진출)
           </span>
-          <span className="inline-flex items-center gap-1.5 text-purple-700">
-            <span className="w-4 h-1 rounded-full bg-purple-600 inline-block" /> 대결 상대 진입선
+          <span className="inline-flex items-center gap-1.5 text-slate-600">
+            <span className="w-4 border-t-2 border-dashed border-slate-400 inline-block" /> 탈락(점선)
           </span>
         </div>
 
@@ -464,7 +478,7 @@ export function BracketTreeView({
                 const s = playerMap.get(podium.champion!.id);
                 if (s) selectSearchPlayer(s);
               }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white font-black shadow-sm hover:bg-rose-700 transition"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white font-black shadow-sm hover:bg-red-700 transition"
             >
               <span>우승</span>
               <span>{podium.champion.name}</span>
@@ -476,7 +490,7 @@ export function BracketTreeView({
                 const s = playerMap.get(podium.runnerUp!.id);
                 if (s) selectSearchPlayer(s);
               }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500 text-white font-black shadow-sm hover:bg-orange-600 transition"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white font-black shadow-sm hover:bg-blue-700 transition"
             >
               <span>준우승</span>
               <span>{podium.runnerUp.name}</span>
@@ -484,7 +498,7 @@ export function BracketTreeView({
           )}
           {podium.semis.length > 0 && (
             <div className="inline-flex flex-wrap items-center gap-1">
-              <span className="px-1.5 py-0.5 rounded bg-slate-600 text-white text-[10px] font-black">
+              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black">
                 4강
               </span>
               {podium.semis.map((e) => (
@@ -590,6 +604,8 @@ export function BracketTreeView({
                       const yBotCenter = getMatchCenterY(rIdx, nextIdx * 2 + 1);
                       const yTopStart = getWinnerExitY(mTop, yTopCenter);
                       const yBotStart = getWinnerExitY(mBot, yBotCenter);
+                      const yTopLose = getLoserExitY(mTop, yTopCenter);
+                      const yBotLose = getLoserExitY(mBot, yBotCenter);
                       const yMid = (yTopCenter + yBotCenter) / 2;
 
                       const topId = mTop?.winner?.entry?.id || null;
@@ -603,9 +619,29 @@ export function BracketTreeView({
                       // 다음 라운드 카드의 상단 슬롯(-18) / 하단 슬롯(+18)으로 정확히 연결
                       const yNextTop = yMid - 18;
                       const yNextBot = yMid + 18;
+                      const xStub = x1 + CONN_W * 0.35;
 
                       return (
                         <g key={`conn-${rIdx}-${nextIdx}-${isHighlightPass ? 'h' : 'b'}`}>
+                          {/* 탈락자 점선 (기본 패스에서만 렌더링: 떨어진 쪽에서 승자 선으로 점선 합류) */}
+                          {!isHighlightPass && yTopLose !== null && (
+                            <path
+                              d={`M ${x1} ${yTopLose} H ${xStub} V ${yTopStart}`}
+                              fill="none"
+                              stroke="#94a3b8"
+                              strokeWidth={1.6}
+                              strokeDasharray="4 3"
+                            />
+                          )}
+                          {!isHighlightPass && yBotLose !== null && (
+                            <path
+                              d={`M ${x1} ${yBotLose} H ${xStub} V ${yBotStart}`}
+                              fill="none"
+                              stroke="#94a3b8"
+                              strokeWidth={1.6}
+                              strokeDasharray="4 3"
+                            />
+                          )}
                           {topIsHl === isHighlightPass && (
                             <path
                               d={`M ${x1} ${yTopStart} H ${xMid} V ${yNextTop} H ${x2}`}
@@ -631,24 +667,38 @@ export function BracketTreeView({
                     });
                   })}
 
-                  {/* Final -> Champion connector */}
+                  {/* Final -> Champion connector (우승 실선 + 준우승 점선) */}
                   {(() => {
                     const finalMatch = rounds[finalRoundIdx]?.matches[0];
                     const fExitY = getWinnerExitY(finalMatch, finalCenterY);
+                    const fLoseY = getLoserExitY(finalMatch, finalCenterY);
                     const fStyle = getLineStyle(championId);
                     const fIsHl = fStyle.priority >= 2;
-                    if (fIsHl !== isHighlightPass) return null;
                     const fx1 = getColX(finalRoundIdx) + CARD_W;
+                    const fxStub = fx1 + CONN_W * 0.35;
                     const fxMid = fx1 + CONN_W / 2;
                     return (
-                      <path
-                        d={`M ${fx1} ${fExitY} H ${fxMid} V ${finalCenterY} H ${champX}`}
-                        fill="none"
-                        stroke={fStyle.stroke}
-                        strokeWidth={fStyle.width}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
+                      <g>
+                        {!isHighlightPass && fLoseY !== null && (
+                          <path
+                            d={`M ${fx1} ${fLoseY} H ${fxStub} V ${fExitY}`}
+                            fill="none"
+                            stroke="#94a3b8"
+                            strokeWidth={1.6}
+                            strokeDasharray="4 3"
+                          />
+                        )}
+                        {fIsHl === isHighlightPass && (
+                          <path
+                            d={`M ${fx1} ${fExitY} H ${fxMid} V ${finalCenterY} H ${champX}`}
+                            fill="none"
+                            stroke={fStyle.stroke}
+                            strokeWidth={fStyle.width}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
+                      </g>
                     );
                   })()}
                 </g>
@@ -669,11 +719,11 @@ export function BracketTreeView({
 
                 const badgeStyle =
                   rank === '우승'
-                    ? 'bg-rose-600 text-white shadow-sm'
+                    ? 'bg-red-600 text-white shadow-sm'
                     : rank === '준우승'
-                    ? 'bg-orange-500 text-white shadow-sm'
+                    ? 'bg-blue-600 text-white shadow-sm'
                     : rank === '4강'
-                    ? 'bg-slate-600 text-white'
+                    ? 'bg-emerald-600 text-white shadow-sm'
                     : 'bg-slate-200 text-slate-700 border border-slate-300';
 
                 return (
@@ -747,7 +797,10 @@ export function BracketTreeView({
                       const isOpponentOfTracked = Boolean(
                         isTrackedCard && !isTrackedRow && !row.slot.isBye && row.slot.entry
                       );
-                      const isChampRow = Boolean(championId && entryId === championId && row.isWin);
+                      const rank = entryId ? placementMap.get(entryId) : undefined;
+                      const isChampWin = rank === '우승' && row.isWin;
+                      const isRunnerUpWin = rank === '준우승' && row.isWin;
+                      const isSemiWin = rank === '4강' && row.isWin;
 
                       return (
                         <div
@@ -758,13 +811,17 @@ export function BracketTreeView({
                             idx === 0 ? 'border-b border-b-slate-300' : ''
                           } ${
                             isTrackedRow
-                              ? 'bg-rose-100 border-l-rose-600'
+                              ? 'bg-pink-100 border-l-pink-600'
                               : isOpponentOfTracked
                               ? 'bg-purple-100/80 border-l-purple-600'
-                              : isChampRow
-                              ? 'bg-amber-100/90 border-l-amber-500'
+                              : isChampWin
+                              ? 'bg-amber-100/95 border-l-red-600'
+                              : isRunnerUpWin
+                              ? 'bg-blue-100/90 border-l-blue-600'
+                              : isSemiWin
+                              ? 'bg-emerald-100/85 border-l-emerald-600'
                               : row.isWin
-                              ? 'bg-blue-100/80 border-l-blue-600'
+                              ? 'bg-orange-50/95 border-l-orange-500'
                               : isLost
                               ? 'bg-slate-200/75 border-l-transparent'
                               : row.slot.isBye
@@ -778,13 +835,17 @@ export function BracketTreeView({
                                 row.slot.isBye
                                   ? 'text-slate-400 italic font-semibold'
                                   : isTrackedRow
-                                  ? 'text-rose-800 font-black'
+                                  ? 'text-pink-800 font-black'
                                   : isOpponentOfTracked
                                   ? 'text-purple-900 font-extrabold'
-                                  : isChampRow
-                                  ? 'text-amber-900 font-black'
-                                  : row.isWin
+                                  : isChampWin
+                                  ? 'text-red-700 font-black'
+                                  : isRunnerUpWin
                                   ? 'text-blue-800 font-black'
+                                  : isSemiWin
+                                  ? 'text-emerald-800 font-black'
+                                  : row.isWin
+                                  ? 'text-orange-800 font-black'
                                   : isLost
                                   ? 'text-slate-700 font-bold'
                                   : row.slot.entry
@@ -795,7 +856,7 @@ export function BracketTreeView({
                               {row.slot.isBye
                                 ? 'BYE (부전승)'
                                 : row.slot.entry
-                                ? `${isChampRow ? '👑 ' : isOpponentOfTracked ? '⚔️ ' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
+                                ? `${isChampWin ? '👑 ' : isOpponentOfTracked ? '⚔️ ' : ''}${row.slot.entry.name} ${row.slot.entry.grade}`
                                 : row.slot.label}
                             </div>
                             {row.slot.entry && eventType === 'singles' && (
@@ -815,13 +876,17 @@ export function BracketTreeView({
                           <span
                             className={`text-xs font-black shrink-0 min-w-[18px] text-right ${
                               isTrackedRow
-                                ? 'text-rose-700'
+                                ? 'text-pink-700'
                                 : isOpponentOfTracked
                                 ? 'text-purple-700'
-                                : isChampRow
-                                ? 'text-amber-700'
-                                : row.isWin
+                                : isChampWin
+                                ? 'text-red-700'
+                                : isRunnerUpWin
                                 ? 'text-blue-700'
+                                : isSemiWin
+                                ? 'text-emerald-700'
+                                : row.isWin
+                                ? 'text-orange-700'
                                 : isLost
                                 ? 'text-slate-600'
                                 : 'text-slate-400'
