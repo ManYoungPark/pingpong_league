@@ -22,6 +22,8 @@ import {
   ArrowLeft,
   List,
   LayoutGrid,
+  Table2,
+  CalendarRange,
   Check,
   X,
   UserCheck,
@@ -29,6 +31,7 @@ import {
 import {
   buildBalancedClubGroups,
   buildClubUpperLowerBrackets,
+  buildMonthlyLevelGroups,
   CLUB_GRADE_OPTIONS,
   clubLeagueToDataset,
   DEFAULT_DAEDEOK_MEMBERS,
@@ -65,6 +68,7 @@ import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournam
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { ClubAnalyticsDashboard } from '../../components/club/ClubAnalyticsDashboard';
+import { ClubRoundRobinMatrix } from '../../components/club/ClubRoundRobinMatrix';
 
 const CLUB_PIN = '1111';
 const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
@@ -153,7 +157,7 @@ export function ClubLeagueBoard() {
   // UI 탭 & 모달 상태
   const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'dashboard'>('group');
   const [bracketDivision, setBracketDivision] = useState<'upper' | 'lower'>('upper');
-  const [groupViewMode, setGroupViewMode] = useState<'compact' | 'cards'>('compact');
+  const [groupViewMode, setGroupViewMode] = useState<'matrix' | 'compact' | 'cards'>('matrix');
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
   const [dashboardOpen, setDashboardOpen] = useState(false);
@@ -397,8 +401,8 @@ export function ClubLeagueBoard() {
     });
   };
 
-  // 자동 조편성 실행 (부수 균등 or 완전 랜덤)
-  const runClubAutoDraw = async (mode: 'balanced' | 'random') => {
+  // 자동 조편성 실행 (부수 균등 / 완전 랜덤 / 월례대회 부수별)
+  const runClubAutoDraw = async (mode: 'balanced' | 'random' | 'monthly') => {
     if (!isOfficer) {
       setPinModalOpen(true);
       return;
@@ -408,7 +412,16 @@ export function ClubLeagueBoard() {
       alert('최소 4명 이상 출석 체크해 주세요!');
       return;
     }
-    const nextGroups = buildBalancedClubGroups(attendees, groupCount, clubName, mode);
+    const nextGroups =
+      mode === 'monthly'
+        ? buildMonthlyLevelGroups(attendees, groupCount, clubName)
+        : buildBalancedClubGroups(attendees, groupCount, clubName, mode);
+    const nextTitle =
+      mode === 'monthly'
+        ? `${new Date(matchDate).getMonth() + 1}월 월례대회 (부수별)`
+        : leagueTitle;
+    if (mode === 'monthly') setLeagueTitle(nextTitle);
+
     setGroups(nextGroups);
     setGroupScores({});
     setUpperBracketScores({});
@@ -416,7 +429,7 @@ export function ClubLeagueBoard() {
     setExpandedGroups({});
     setMainTab('group');
 
-    const nextDs = clubLeagueToDataset(clubName, leagueTitle, matchDate, nextGroups);
+    const nextDs = clubLeagueToDataset(clubName, nextTitle, matchDate, nextGroups);
     boardEnsuredRef.current.delete(boardSlug);
     if (dbConnected) {
       await clearBoardScoresInDb(boardSlug);
@@ -430,11 +443,9 @@ export function ClubLeagueBoard() {
       boardEnsuredRef.current.add(boardSlug);
     }
     saveLocalScores(boardSlug, { 'club-main': {} }, { 'club-main': {} });
-    flash(
-      `✅ ${attendees.length}명 → ${nextGroups.length}개 조 (${
-        mode === 'balanced' ? '부수 균등' : '완전 랜덤'
-      }) 조편성 & DB 저장 완료!`
-    );
+    const modeLabel =
+      mode === 'monthly' ? '월례대회 부수별' : mode === 'balanced' ? '부수 균등' : '완전 랜덤';
+    flash(`✅ ${attendees.length}명 → ${nextGroups.length}개 조 (${modeLabel}) 조편성 & DB 저장 완료!`);
   };
 
   // 스코어 입력/삭제
@@ -788,7 +799,15 @@ export function ClubLeagueBoard() {
                     onClick={() => runClubAutoDraw('balanced')}
                     className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5 shadow"
                   >
-                    <Shuffle className="w-4 h-4" /> ⚖️ 부수 균등 자동 조편성 ({selectedIds.size}명)
+                    <Shuffle className="w-4 h-4" /> ⚖️ 부수 균등 편성 ({selectedIds.size}명)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runClubAutoDraw('monthly')}
+                    className="h-10 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs md:text-sm font-black inline-flex items-center gap-1.5 shadow"
+                    title="비슷한 실력(부수)끼리 1조(최상위)~N조(하위)로 묶는 월례대회 편성"
+                  >
+                    <CalendarRange className="w-4 h-4" /> 🗓️ 월례대회 (부수별)
                   </button>
                   <button
                     type="button"
@@ -912,60 +931,95 @@ export function ClubLeagueBoard() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 2: 예선 조별리그 (기존 v2 GroupLeagueCard 100% 재사용!) */}
+        {/* TAB 2: 예선 조별리그 (기본: 5인+ 최적 N×N 풀리그 테이블 + 상·하위부/월례대회 버튼!) */}
         {/* ================================================================= */}
         {mainTab === 'group' && (
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <div className="text-xs font-bold text-slate-600">
-                총 <strong className="text-slate-900">{groups.length}개 조</strong> · 각 조 상위 절반 →{' '}
-                <strong className="text-amber-700">상위부 본선</strong> / 하위 절반 →{' '}
-                <strong className="text-blue-700">하위부 본선</strong> 자동 진출!
-              </div>
-
+          <div className="space-y-3">
+            {/* 상단 액션 바: 상·하위부 본선 시작 + 월례대회 + 예선 채우기 + 뷰 전환 */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBracketDivision('upper');
+                    setMainTab('bracket');
+                  }}
+                  className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
+                >
+                  <Trophy className="w-4 h-4" /> 상·하위부 본선 시작 →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runClubAutoDraw('monthly')}
+                  className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
+                  title="비슷한 부수끼리 묶는 월례대회 리그 자동 편성"
+                >
+                  <CalendarRange className="w-4 h-4" /> 🗓️ 월례대회 (부수별)
+                </button>
                 {isOfficer && (
                   <>
                     <button
                       onClick={simulateClubGroups}
-                      className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1"
+                      className="h-9 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black inline-flex items-center gap-1"
                     >
                       <Zap className="w-3.5 h-3.5" /> 예선 자동 채우기
                     </button>
                     <button
                       onClick={resetAllScores}
-                      className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold inline-flex items-center gap-1"
+                      className="h-9 px-2.5 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-bold inline-flex items-center gap-1"
                     >
                       <RotateCcw className="w-3.5 h-3.5" /> 초기화
                     </button>
                   </>
                 )}
-                <div className="inline-flex bg-white border border-slate-200 rounded-xl p-0.5 gap-0.5 shadow-sm">
-                  <button
-                    onClick={() => setGroupViewMode('compact')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
-                      groupViewMode === 'compact'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <List className="w-3.5 h-3.5" /> 한줄 요약
-                  </button>
-                  <button
-                    onClick={() => setGroupViewMode('cards')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
-                      groupViewMode === 'cards'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" /> 카드 펼침
-                  </button>
-                </div>
+              </div>
+
+              <div className="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-0.5 gap-0.5">
+                <button
+                  onClick={() => setGroupViewMode('matrix')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
+                    groupViewMode === 'matrix'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5" /> 테이블
+                </button>
+                <button
+                  onClick={() => setGroupViewMode('compact')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
+                    groupViewMode === 'compact'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" /> 한줄
+                </button>
+                <button
+                  onClick={() => setGroupViewMode('cards')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 ${
+                    groupViewMode === 'cards'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> 카드
+                </button>
               </div>
             </div>
 
-            {groupViewMode === 'compact' ? (
+            {groupViewMode === 'matrix' ? (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                {groups.map((group) => (
+                  <ClubRoundRobinMatrix
+                    key={group.groupNo}
+                    group={group}
+                    scores={groupScores}
+                    onOpenScoreModal={requestScore}
+                  />
+                ))}
+              </div>
+            ) : groupViewMode === 'compact' ? (
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-200 overflow-hidden">
                 {groups.map((group) => (
                   <GroupLeagueCompactRow

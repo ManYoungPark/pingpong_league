@@ -152,6 +152,48 @@ export function buildBalancedClubGroups(
   return groups;
 }
 
+/**
+ * 월례대회 전용: 비슷한 부수끼리 묶는 실력별(상위조~하위조) 자동 편성
+ * - 1조: 최상위 부수, 2조: 중상위 부수, ... N조: 하위 부수 (같은 부수 내 랜덤 셔플)
+ */
+export function buildMonthlyLevelGroups(
+  attendees: ClubMember[],
+  groupCount: number,
+  clubName: string
+): RawGroup[] {
+  const G = Math.max(1, Math.min(groupCount, attendees.length));
+  const byGrade = new Map<number, ClubMember[]>();
+  attendees.forEach((m) => {
+    const list = byGrade.get(m.gradeNum) || [];
+    list.push(m);
+    byGrade.set(m.gradeNum, list);
+  });
+  const sortedGrades = Array.from(byGrade.keys()).sort((a, b) => a - b);
+  const ordered: ClubMember[] = [];
+  sortedGrades.forEach((g) => ordered.push(...shuffle(byGrade.get(g)!)));
+
+  const baseSize = Math.floor(ordered.length / G);
+  const remainder = ordered.length % G;
+
+  const groups: RawGroup[] = [];
+  let cursor = 0;
+  for (let i = 0; i < G; i++) {
+    const size = baseSize + (i < remainder ? 1 : 0);
+    const slice = ordered.slice(cursor, cursor + size);
+    cursor += size;
+    groups.push({
+      groupNo: i + 1,
+      entries: slice.map((m) => ({
+        id: m.id,
+        name: m.name,
+        club: clubName,
+        grade: m.grade,
+      })),
+    });
+  }
+  return groups;
+}
+
 function getRoundName(matchCount: number): string {
   if (matchCount === 1) return '결승';
   if (matchCount === 2) return '4강';
