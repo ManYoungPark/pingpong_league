@@ -752,7 +752,6 @@ export function BracketTreeView({
                   }
                   const leftX = getMatchX(rIdx, 0);
                   const rightX = getMatchX(rIdx, r.matches.length - 1);
-                  const halfCnt = r.matches.length / 2;
                   return (
                     <div key={`hdr-split-${r.roundName}`}>
                       <div
@@ -764,7 +763,7 @@ export function BracketTreeView({
                         }}
                         className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
                       >
-                        {r.roundName} 좌({halfCnt})
+                        {r.roundName}
                       </div>
                       <div
                         style={{
@@ -775,7 +774,7 @@ export function BracketTreeView({
                         }}
                         className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
                       >
-                        {r.roundName} 우({halfCnt})
+                        {r.roundName}
                       </div>
                     </div>
                   );
@@ -794,7 +793,7 @@ export function BracketTreeView({
                     }}
                     className="h-7 rounded-md bg-slate-900 text-white text-[11px] font-black flex items-center justify-center shadow-sm"
                   >
-                    {r.roundName} ({r.matches.length})
+                    {r.roundName}
                   </div>
                 ))}
                 <div
