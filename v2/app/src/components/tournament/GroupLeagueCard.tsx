@@ -263,27 +263,35 @@ export function GroupLeagueCompactRow({
                     : ''
                 }`}
               >
-                <div className="flex items-center sm:items-baseline gap-1 min-w-0">
-                  {hasRank && (
-                    <span
-                      className={`text-[10px] font-black px-1 rounded shrink-0 leading-4 ${
-                        st.rank === 1
-                          ? 'bg-amber-400 text-slate-950'
-                          : st.rank === 2
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className="sm:hidden">{st.rank}</span>
-                      <span className="hidden sm:inline">{st.rank}위</span>
+                <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-1 min-w-0">
+                  <div className="flex items-baseline gap-1 min-w-0">
+                    {hasRank && (
+                      <span
+                        className={`text-[10px] font-black px-1 rounded shrink-0 leading-4 ${
+                          st.rank === 1
+                            ? 'bg-amber-400 text-slate-950'
+                            : st.rank === 2
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <span className="sm:hidden">{st.rank}</span>
+                        <span className="hidden sm:inline">{st.rank}위</span>
+                      </span>
+                    )}
+                    <span className="text-[12px] sm:text-[13px] font-black text-slate-900 truncate">
+                      {st.entry.name}
                     </span>
-                  )}
-                  <span className="text-[12.5px] sm:text-[13px] font-black text-slate-900 truncate">
-                    {st.entry.name}
-                  </span>
+                    {st.entry.grade && (
+                      <span className="text-[10px] sm:text-[11px] font-extrabold text-blue-600 shrink-0">
+                        {st.entry.grade}
+                      </span>
+                    )}
+                  </div>
                   {eventType === 'singles' && st.entry.club && (
-                    <span className="hidden sm:inline text-[11px] font-semibold text-slate-500 truncate">
-                      ({st.entry.club})
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 truncate leading-tight">
+                      <span className="sm:hidden">{st.entry.club}</span>
+                      <span className="hidden sm:inline">({st.entry.club})</span>
                     </span>
                   )}
                   {st.played > 0 && (
