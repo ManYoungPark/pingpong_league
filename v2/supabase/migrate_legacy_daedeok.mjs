@@ -43,10 +43,29 @@ function cleanName(nm) {
 }
 
 function isDummyTournament(row) {
-  const d = String(row.match_date || '');
-  const t = String(row.title || '');
+  const fd = row.full_data;
+  if (!fd) return true;
+  const d = String(fd.metadata?.date || row.match_date || '');
+  const t = String(fd.metadata?.title || row.title || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return true;
-  if (/test|테스트|더미|sample|통계캐시/i.test(t)) return true;
+
+  // 1. 금요일(getDay() === 5)이 아닌 날짜 제외 (dashboard.js isDummyOrTestSnapshot 100% 동일)
+  const dt = new Date(`${d}T00:00:00`);
+  if (!Number.isNaN(dt.getTime()) && dt.getDay() !== 5) return true;
+
+  // 2. 2026-01-30 첫 정규 금요리그 이전 개발/테스트용 더미 기록(01-02, 01-16) 제외
+  if (d < '2026-01-30') return true;
+
+  // 3. 번외경기 / 테스트 / 시뮬레이션 제외
+  if (/번외경기|test|테스트|시뮬레이션|더미|sample|통계캐시/i.test(t)) return true;
+
+  // 4. 가나다순 고정 1조 더미 패턴 제외
+  const pStateArr = Array.isArray(fd.playersState) ? fd.playersState : [];
+  const t1 = pStateArr
+    .filter((item) => Array.isArray(item) && item[1]?.where === 'team' && item[1]?.teamId === 'team-1')
+    .map((item) => item[0]);
+  if (t1.length === 5 && t1.join(',') === '김경태,김미경,김성호,김세중,김형찬') return true;
+
   return false;
 }
 
