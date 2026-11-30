@@ -18,6 +18,7 @@ import {
   Unlock,
   Printer,
   PlusCircle,
+  Camera,
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
 import { CUSTOM_DATASET_STORAGE_KEY } from '../../core/engine/autoDraw';
@@ -44,6 +45,7 @@ import { GroupLeagueCard } from '../../components/tournament/GroupLeagueCard';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
+import { AiScoresheetModal } from '../../components/tournament/AiScoresheetModal';
 import { BracketTreeView } from './BracketTreeView';
 
 const DEFAULT_DATASET = rawDataset as DaejeonTournamentDataset;
@@ -115,6 +117,7 @@ export function TournamentBoard() {
   const [pinError, setPinError] = useState<string>('');
   const [dashboardOpen, setDashboardOpen] = useState<boolean>(false);
   const [printOpen, setPrintOpen] = useState<boolean>(false);
+  const [aiScanOpen, setAiScanOpen] = useState<boolean>(false);
 
   // 실시간 동기화 방 ID (기본 대전협회장배는 고정 방 ID, 업로드 엑셀은 파일명 기반)
   const roomId = useMemo(() => {
@@ -601,6 +604,23 @@ export function TournamentBoard() {
                 <BarChart3 className="w-3.5 h-3.5" /> 현황·엑셀
               </button>
 
+              {/* 📸 AI 종이 기록지 스캐너 (Paper-to-Live) */}
+              <button
+                onClick={() => {
+                  if (!isHost) {
+                    setPinInput('');
+                    setPinError('');
+                    setPinModalOpen(true);
+                    return;
+                  }
+                  setAiScanOpen(true);
+                }}
+                className="inline-flex items-center gap-1 bg-violet-600 hover:bg-violet-700 text-white text-xs font-black px-3 py-2 rounded-lg transition shadow-sm"
+                title="종이 기록지 사진을 촬영해 AI로 예선 점수를 자동 입력합니다 (진행자 전용)"
+              >
+                <Camera className="w-3.5 h-3.5" /> AI 기록지
+              </button>
+
               {/* 🖨️ 오프라인 하드카피 인쇄 센터 & 비상 백업 */}
               <button
                 onClick={() => setPrintOpen(true)}
@@ -967,6 +987,33 @@ export function TournamentBoard() {
         groupScoresByDiv={groupScoresByDiv}
         bracketScoresByDiv={bracketScoresByDiv}
         onRestoreBackup={(gScores, bScores) => commitFullScores(gScores, bScores)}
+      />
+
+      {/* 📸 AI 종이 기록지 스캐너 모달 */}
+      <AiScoresheetModal
+        open={aiScanOpen}
+        onClose={() => setAiScanOpen(false)}
+        division={currentDiv}
+        onApplyGroupScores={(groupNo, scores) => {
+          const nextGroup = {
+            ...groupScoresByDiv,
+            [currentDiv.id]: {
+              ...(groupScoresByDiv[currentDiv.id] || {}),
+              ...scores,
+            },
+          };
+          commitFullScores(nextGroup, bracketScoresByDiv);
+          setStageTab('group');
+          setHighlightedGroupNo(groupNo);
+          setSyncFlashMsg(`📸 ${groupNo}조 AI 기록지 점수 실시간 반영 완료!`);
+          setTimeout(() => setSyncFlashMsg(null), 2800);
+          setTimeout(() => {
+            document.getElementById(`group-card-${groupNo}`)?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'center',
+            });
+          }, 120);
+        }}
       />
 
       {/* 진행자(PIN) 인증 모달 */}
