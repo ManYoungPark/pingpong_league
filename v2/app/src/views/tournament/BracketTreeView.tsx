@@ -208,8 +208,8 @@ export function BracketTreeView({
   const firstRoundMatches = rounds[0]?.matches.length || 0;
   const finalRoundIdx = Math.max(0, L - 1);
 
-  const r0BoxW = eventType === 'team' ? 168 : 144;
-  const nextBoxW = cardStyle === 'uniform' ? r0BoxW : eventType === 'team' ? 138 : 110;
+  const r0BoxW = eventType === 'team' ? 148 : 118;
+  const nextBoxW = cardStyle === 'uniform' ? r0BoxW : eventType === 'team' ? 120 : 90;
   const getBoxW = (rIdx: number) => (rIdx === 0 ? r0BoxW : nextBoxW);
   const getBoxH = (rIdx: number) => (rIdx === 0 || cardStyle === 'uniform' ? 34 : 28);
 
