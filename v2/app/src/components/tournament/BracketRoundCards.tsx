@@ -115,6 +115,16 @@ export function BracketRoundCards({
                             {row.slot.entry.club}
                           </div>
                         )}
+                        {row.slot.entry &&
+                          eventType === 'team' &&
+                          row.slot.entry.roster &&
+                          row.slot.entry.roster.length > 0 && (
+                            <div className="text-[11px] font-semibold text-slate-500 truncate">
+                              {row.slot.entry.roster
+                                .map((r) => `${r.name}${r.grade ? `(${r.grade})` : ''}`)
+                                .join(' · ')}
+                            </div>
+                          )}
                       </div>
                       {row.score !== undefined && (
                         <span className="text-base font-black text-slate-900 px-2">{row.score}</span>

@@ -874,6 +874,35 @@ export function BracketTreeView({
                                 {row.slot.label} · {row.slot.entry.club}
                               </div>
                             )}
+                            {row.slot.entry &&
+                              eventType === 'team' &&
+                              row.slot.entry.roster &&
+                              row.slot.entry.roster.length > 0 && (
+                                <div
+                                  className={`text-[10px] font-semibold truncate leading-tight ${
+                                    isOpponentOfTracked
+                                      ? 'text-purple-600'
+                                      : isLost
+                                      ? 'text-slate-600'
+                                      : 'text-slate-500'
+                                  }`}
+                                  title={row.slot.entry.roster
+                                    .map((r) => `${r.name}${r.grade ? `(${r.grade})` : ''}`)
+                                    .join(' · ')}
+                                >
+                                  {row.slot.entry.roster
+                                    .map((r) => {
+                                      const g = r.grade
+                                        ? r.grade
+                                            .replace('선수부', 'S')
+                                            .replace('희망부', '희')
+                                            .replace('부', '')
+                                        : '';
+                                      return `${r.name}${g}`;
+                                    })
+                                    .join('·')}
+                                </div>
+                              )}
                           </div>
                           <span
                             className={`text-xs font-black shrink-0 min-w-[18px] text-right ${
