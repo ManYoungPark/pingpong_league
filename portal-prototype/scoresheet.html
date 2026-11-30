@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>🖨️ 스마트 탁구 경기 기록지 (QR + OMR AI 파싱 전용)</title>
+    <script src="../qrcode.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #e2e8f0;
+            font-family: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+            color: #0f172a;
+        }
+        .toolbar {
+            max-width: 794px;
+            margin: 0 auto 14px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: space-between;
+            background: #0f172a;
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 12px;
+        }
+        .tb-btn {
+            border: none;
+            border-radius: 8px;
+            padding: 9px 14px;
+            font-size: 13.5px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        .tb-primary { background: #2563eb; color: #fff; }
+        .tb-amber { background: #f59e0b; color: #0f172a; }
+        .tb-ghost { background: rgba(255,255,255,0.14); color: #fff; }
+
+        /* A4 Portrait Sheet (794px width @ 96dpi) */
+        .sheet {
+            position: relative;
+            width: 100%;
+            max-width: 794px;
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 36px 40px 32px;
+            border-radius: 6px;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+        }
+
+        /* 4 Corner OMR Alignment Fiducials for Vision AI Deskewing */
+        .fiducial {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border: 4px solid #0f172a;
+        }
+        .fid-tl { top: 14px; left: 14px; border-right: none; border-bottom: none; }
+        .fid-tr { top: 14px; right: 14px; border-left: none; border-bottom: none; }
+        .fid-bl { bottom: 14px; left: 14px; border-right: none; border-top: none; }
+        .fid-br { bottom: 14px; right: 14px; border-left: none; border-top: none; }
+
+        .sheet-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            border-bottom: 3px solid #0f172a;
+            padding-bottom: 14px;
+            margin-bottom: 18px;
+        }
+        .sheet-title-wrap h1 {
+            margin: 0 0 6px;
+            font-size: 22px;
+            font-weight: 900;
+            letter-spacing: -0.02em;
+        }
+        .sheet-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 13.5px;
+            font-weight: 800;
+        }
+        .meta-tag {
+            border: 1.5px solid #0f172a;
+            padding: 3px 10px;
+            border-radius: 6px;
+            background: #f8fafc;
+        }
+        .meta-tag.dark {
+            background: #0f172a;
+            color: #fff;
+        }
+        .qr-box-wrap {
+            text-align: center;
+            border: 2px solid #0f172a;
+            padding: 6px;
+            border-radius: 8px;
+            background: #fff;
+            flex-shrink: 0;
+        }
+        .qr-code-id {
+            margin-top: 4px;
+            font-family: monospace;
+            font-size: 10px;
+            font-weight: 800;
+            color: #0f172a;
+        }
+
+        /* Players & Handicap Banner */
+        .players-bar {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            gap: 12px;
+            border: 2px solid #0f172a;
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin-bottom: 18px;
+            background: #f8fafc;
+        }
+        .p-side .p-role { font-size: 12px; font-weight: 800; color: #475569; }
+        .p-side .p-name { font-size: 24px; font-weight: 900; margin: 2px 0; }
+        .p-side .p-club { font-size: 13.5px; font-weight: 700; color: #334155; }
+        .p-side.right { text-align: right; }
+        .vs-pill {
+            text-align: center;
+            padding: 6px 14px;
+            border: 2px solid #0f172a;
+            border-radius: 999px;
+            background: #fff;
+            font-weight: 900;
+            font-size: 14px;
+        }
+
+        /* Set-by-set Bold OMR Score Grid */
+        .section-label {
+            font-size: 14px;
+            font-weight: 900;
+            margin: 0 0 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        table.score-grid {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 18px;
+        }
+        table.score-grid th, table.score-grid td {
+            border: 2.5px solid #0f172a;
+            text-align: center;
+            padding: 10px 6px;
+        }
+        table.score-grid th {
+            background: #f1f5f9;
+            font-size: 14px;
+            font-weight: 900;
+        }
+        table.score-grid td.player-col {
+            text-align: left;
+            padding-left: 14px;
+            font-size: 17px;
+            font-weight: 900;
+            width: 170px;
+            background: #f8fafc;
+        }
+        table.score-grid td.score-cell {
+            height: 62px;
+            font-size: 30px;
+            font-weight: 800;
+            color: #1d4ed8;
+            font-family: "Comic Sans MS", "Nanum Pen Script", "Segoe Print", cursive, sans-serif;
+        }
+        table.score-grid td.total-cell {
+            width: 96px;
+            background: #eff6ff;
+            font-size: 34px;
+            font-weight: 900;
+            color: #1e3a8a;
+            font-family: "Comic Sans MS", "Segoe Print", cursive, sans-serif;
+        }
+
+        /* OMR Final Score Checkboxes (Cross-verification!) */
+        .omr-box {
+            border: 2.5px solid #0f172a;
+            border-radius: 10px;
+            padding: 14px 16px;
+            margin-bottom: 18px;
+        }
+        .omr-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .omr-item {
+            border: 2px solid #334155;
+            border-radius: 8px;
+            padding: 10px 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 15px;
+            font-weight: 800;
+        }
+        .omr-circle {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 2.5px solid #0f172a;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .omr-circle.filled {
+            background: #1d4ed8;
+            border-color: #1d4ed8;
+            box-shadow: inset 0 0 0 3px #fff;
+        }
+
+        /* Signature Boxes */
+        .sig-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+        .sig-box {
+            border: 2px solid #0f172a;
+            border-radius: 8px;
+            padding: 10px 12px;
+            min-height: 82px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .sig-title { font-size: 12px; font-weight: 800; color: #475569; }
+        .sig-hand {
+            font-size: 24px;
+            font-weight: 700;
+            color: #1d4ed8;
+            text-align: center;
+            font-family: "Comic Sans MS", "Segoe Print", cursive, sans-serif;
+            transform: rotate(-4deg);
+        }
+
+        .sheet-foot {
+            font-size: 12px;
+            font-weight: 700;
+            color: #475569;
+            display: flex;
+            justify-content: space-between;
+            border-top: 1.5px dashed #94a3b8;
+            padding-top: 10px;
+        }
+
+        @media print {
+            body { background: #fff; padding: 0; }
+            .toolbar { display: none !important; }
+            .sheet { box-shadow: none; max-width: none; padding: 28px 32px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <div style="font-weight:900; font-size:14.5px;">🖨️ AI 파싱 전용 스마트 종이 기록지 (A4 인쇄용 샘플)</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="tb-btn tb-amber" id="btnToggleFill" onclick="toggleSampleHandwriting()">✍️ 손글씨 기입 예시 보기</button>
+            <button type="button" class="tb-btn tb-primary" onclick="window.print()">🖨️ 인쇄 / PDF 저장</button>
+            <button type="button" class="tb-btn tb-ghost" onclick="location.href='index.html'">← 포털로 돌아가기</button>
+        </div>
+    </div>
+
+    <div class="sheet" id="scoresheet">
+        <div class="fiducial fid-tl"></div>
+        <div class="fiducial fid-tr"></div>
+        <div class="fiducial fid-bl"></div>
+        <div class="fiducial fid-br"></div>
+
+        <div class="sheet-head">
+            <div class="sheet-title-wrap">
+                <h1>제15회 대전 유성구청장배 오픈탁구대회 · 공식 경기 기록지</h1>
+                <div class="sheet-meta">
+                    <span class="meta-tag dark">🏓 12번 테이블</span>
+                    <span class="meta-tag">남자 1~3부 개인단식 · 8강</span>
+                    <span class="meta-tag">5판 3선승제</span>
+                    <span class="meta-tag">⚖️ 핸디: 동부수 (0점)</span>
+                </div>
+            </div>
+            <div class="qr-box-wrap">
+                <div id="matchQr"></div>
+                <div class="qr-code-id">ID: YS15-S8-1-T12</div>
+            </div>
+        </div>
+
+        <div class="players-bar">
+            <div class="p-side">
+                <div class="p-role">선수 A (좌측)</div>
+                <div class="p-name">박만영</div>
+                <div class="p-club">대덕밸리 · 1부</div>
+            </div>
+            <div class="vs-pill">VS</div>
+            <div class="p-side right">
+                <div class="p-role">선수 B (우측)</div>
+                <div class="p-name">김진수</div>
+                <div class="p-club">둔산에이스 · 1부</div>
+            </div>
+        </div>
+
+        <div class="section-label">
+            <span>① 세트별 점수 기입란 (네모 칸 안에 굵게 숫자를 적어 주세요)</span>
+            <span style="font-size:12px; color:#64748b;">※ AI 자동 판독 영역</span>
+        </div>
+        <table class="score-grid">
+            <thead>
+                <tr>
+                    <th>선수명</th>
+                    <th>1세트</th>
+                    <th>2세트</th>
+                    <th>3세트</th>
+                    <th>4세트</th>
+                    <th>5세트</th>
+                    <th>최종 세트</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="player-col">박만영 (A)</td>
+                    <td class="score-cell" data-sample="11"></td>
+                    <td class="score-cell" data-sample="9"></td>
+                    <td class="score-cell" data-sample="11"></td>
+                    <td class="score-cell" data-sample="11"></td>
+                    <td class="score-cell" data-sample="-"></td>
+                    <td class="total-cell" data-sample="3"></td>
+                </tr>
+                <tr>
+                    <td class="player-col">김진수 (B)</td>
+                    <td class="score-cell" data-sample="8"></td>
+                    <td class="score-cell" data-sample="11"></td>
+                    <td class="score-cell" data-sample="6"></td>
+                    <td class="score-cell" data-sample="7"></td>
+                    <td class="score-cell" data-sample="-"></td>
+                    <td class="total-cell" data-sample="1"></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="omr-box">
+            <div class="section-label" style="margin-bottom:0;">
+                <span>② 최종 스코어 이중 확인 체크 (해당 동그라미를 칠해 주세요)</span>
+                <span style="font-size:12px; color:#64748b;">※ ①번 세트 합계와 자동 교차검증</span>
+            </div>
+            <div class="omr-grid">
+                <div class="omr-item"><span class="omr-circle"></span> 박만영 승 (3 : 0)</div>
+                <div class="omr-item"><span class="omr-circle" data-sample-check="1"></span> 박만영 승 (3 : 1)</div>
+                <div class="omr-item"><span class="omr-circle"></span> 박만영 승 (3 : 2)</div>
+                <div class="omr-item"><span class="omr-circle"></span> 김진수 승 (0 : 3)</div>
+                <div class="omr-item"><span class="omr-circle"></span> 김진수 승 (1 : 3)</div>
+                <div class="omr-item"><span class="omr-circle"></span> 김진수 승 (2 : 3)</div>
+            </div>
+        </div>
+
+        <div class="section-label">
+            <span>③ 경기 결과 상호 확인 서명 (승자·패자 서명 필수)</span>
+            <span style="font-size:12px; color:#64748b;">※ 촬영 후 원본은 탁구대 바구니에 보관</span>
+        </div>
+        <div class="sig-grid">
+            <div class="sig-box">
+                <span class="sig-title">선수 A (박만영) 서명</span>
+                <div class="sig-hand" data-sample="박만영"></div>
+            </div>
+            <div class="sig-box">
+                <span class="sig-title">선수 B (김진수) 서명</span>
+                <div class="sig-hand" data-sample="김진수"></div>
+            </div>
+            <div class="sig-box">
+                <span class="sig-title">심판 / 진행요원 확인</span>
+                <div class="sig-hand" data-sample="이심판"></div>
+            </div>
+        </div>
+
+        <div class="sheet-foot">
+            <span>📱 경기 종료 후 이 기록지를 스마트폰으로 촬영해 업로드하면 1초 만에 대진표에 자동 반영됩니다.</span>
+            <span>핑퐁라이브 Paper-to-Live v1.0</span>
+        </div>
+    </div>
+
+    <script>
+        let isFilled = false;
+        if (typeof QRCode !== "undefined") {
+            new QRCode(document.getElementById("matchQr"), {
+                text: "PINGPONG_LIVE|YS15|S-8-1|T12",
+                width: 78,
+                height: 78,
+                colorDark: "#0f172a",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+
+        function toggleSampleHandwriting() {
+            isFilled = !isFilled;
+            document.querySelectorAll("[data-sample]").forEach(el => {
+                el.textContent = isFilled ? el.dataset.sample : "";
+            });
+            document.querySelectorAll("[data-sample-check]").forEach(el => {
+                el.classList.toggle("filled", isFilled);
+            });
+            document.getElementById("btnToggleFill").textContent = isFilled
+                ? "🧹 빈 기록지로 되돌리기"
+                : "✍️ 손글씨 기입 예시 보기";
+        }
+    </script>
+</body>
+</html>

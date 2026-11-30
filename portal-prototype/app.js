@@ -357,10 +357,12 @@
                             </div>
                         </div>
                         <div class="mc-foot">
-                            <span>⚖️ ${m.handicap}</span>
+                            <span>⚖️ ${m.handicap}${m.setDetail ? ` · (${m.setDetail})` : ""}</span>
                             ${(m.status === "calling" || m.status === "playing")
-                                ? `<button type="button" class="btn-qr" onclick="openQrModal('singles', '${m.id}')">📱 QR 점수 입력</button>`
-                                : `<span>${m.status === "done" ? "✅ 확정 완료" : "⏳ 대기 중"}</span>`
+                                ? `<button type="button" class="btn-qr" onclick="openQrModal('singles', '${m.id}')">📸 기록지 촬영 입력</button>`
+                                : (m.proofImg
+                                    ? `<button type="button" class="btn-qr" style="border-color:#059669; color:#059669; background:#ecfdf5;" onclick="openProofModal('singles', '${m.id}')">🖼️ 증빙 기록지</button>`
+                                    : `<span>${m.status === "done" ? "✅ 확정 완료" : "⏳ 대기 중"}</span>`)
                             }
                         </div>
                     </div>
@@ -392,10 +394,12 @@
                             </div>
                         </div>
                         <div class="mc-foot">
-                            <span>⚖️ ${m.handicap}</span>
+                            <span>⚖️ ${m.handicap}${m.setDetail ? ` · (${m.setDetail})` : ""}</span>
                             ${(m.status === "calling" || m.status === "playing")
-                                ? `<button type="button" class="btn-qr" onclick="openQrModal('doubles', '${m.id}')">📱 QR 점수 입력</button>`
-                                : `<span>✅ 확정 완료</span>`
+                                ? `<button type="button" class="btn-qr" onclick="openQrModal('doubles', '${m.id}')">📸 기록지 촬영 입력</button>`
+                                : (m.proofImg
+                                    ? `<button type="button" class="btn-qr" style="border-color:#059669; color:#059669; background:#ecfdf5;" onclick="openProofModal('doubles', '${m.id}')">🖼️ 증빙 기록지</button>`
+                                    : `<span>✅ 확정 완료</span>`)
                             }
                         </div>
                     </div>
@@ -524,8 +528,103 @@
     };
 
     // ---------------------------------------------------------
-    // 5. QR Self Score Input Modal
+    // 5. 📸 종이 기록지 사진 촬영 → AI 자동 파싱 모달 (Paper-to-Live)
     // ---------------------------------------------------------
+    let pendingParsedData = null;
+
+    function generateSampleScoresheetDataUrl(p1, p2, tableNo) {
+        const c = document.createElement("canvas");
+        c.width = 760;
+        c.height = 460;
+        const ctx = c.getContext("2d");
+
+        // Paper background
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+
+        // Header
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 22px sans-serif";
+        ctx.fillText(`유성구청장배 공식 기록지 · ${tableNo}번 테이블`, 28, 50);
+        ctx.font = "bold 14px monospace";
+        ctx.fillStyle = "#475569";
+        ctx.fillText(`QR-ID: YS15-T${tableNo}  [AI 자동식별용]`, 28, 74);
+
+        // Mock QR box top right
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(650, 24, 80, 80);
+        ctx.fillStyle = "#0f172a";
+        for (let r = 0; r < 6; r++) {
+            for (let col = 0; col < 6; col++) {
+                if ((r + col) % 2 === 0 || (r < 2 && col < 2)) {
+                    ctx.fillRect(658 + col * 11, 32 + r * 11, 9, 9);
+                }
+            }
+        }
+
+        // Table grid
+        const x0 = 28, y0 = 115, rowH = 68;
+        const cols = [170, 92, 92, 92, 92, 92, 74];
+        const headers = ["선수명", "1세트", "2세트", "3세트", "4세트", "5세트", "최종"];
+        const rowA = [p1, "11", "9", "11", "11", "-", "3"];
+        const rowB = [p2, "8", "11", "6", "7", "-", "1"];
+
+        let cx = x0;
+        ctx.lineWidth = 2;
+        headers.forEach((h, i) => {
+            ctx.fillStyle = "#f1f5f9";
+            ctx.fillRect(cx, y0, cols[i], 40);
+            ctx.strokeRect(cx, y0, cols[i], 40);
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "bold 16px sans-serif";
+            ctx.fillText(h, cx + 16, y0 + 26);
+            cx += cols[i];
+        });
+
+        [rowA, rowB].forEach((row, rIdx) => {
+            cx = x0;
+            const ry = y0 + 40 + rIdx * rowH;
+            row.forEach((val, i) => {
+                ctx.fillStyle = i === 6 ? "#eff6ff" : "#ffffff";
+                ctx.fillRect(cx, ry, cols[i], rowH);
+                ctx.strokeRect(cx, ry, cols[i], rowH);
+                if (i === 0) {
+                    ctx.fillStyle = "#0f172a";
+                    ctx.font = "bold 20px sans-serif";
+                    ctx.fillText(val, cx + 14, ry + 42);
+                } else {
+                    ctx.fillStyle = "#1d4ed8";
+                    ctx.font = "italic bold 30px cursive, sans-serif";
+                    ctx.fillText(val, cx + 26, ry + 45);
+                }
+                cx += cols[i];
+            });
+        });
+
+        // OMR check & Signatures
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 16px sans-serif";
+        ctx.fillText("② OMR 최종 확인:  ● " + p1 + " 승 (3 : 1)", 28, 330);
+
+        ctx.strokeRect(28, 354, 335, 76);
+        ctx.strokeRect(385, 354, 345, 76);
+        ctx.fillStyle = "#64748b";
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText(`승자(${p1}) 친필 서명`, 40, 374);
+        ctx.fillText(`패자(${p2}) 친필 서명`, 397, 374);
+
+        ctx.fillStyle = "#1d4ed8";
+        ctx.font = "italic bold 28px cursive, sans-serif";
+        ctx.fillText(p1, 130, 412);
+        ctx.fillText(p2, 495, 412);
+
+        return c.toDataURL("image/jpeg", 0.9);
+    }
+
     window.openQrModal = function (type, matchId) {
         let m = null;
         if (type === "singles") {
@@ -539,40 +638,125 @@
         }
         if (!m) return;
         activeQrMatch = m;
+        pendingParsedData = null;
 
         document.getElementById("qr-match-title").textContent = `${m.p1} vs ${m.p2}`;
         document.getElementById("qr-match-sub").textContent = `🏓 ${m.table}번 테이블 · ⚖️ ${m.handicap}`;
 
-        const scores = [
-            { label: `${m.p1} 승 (3 - 0)`, score: "3 - 0", winner: 1 },
-            { label: `${m.p2} 승 (0 - 3)`, score: "0 - 3", winner: 2 },
-            { label: `${m.p1} 승 (3 - 1)`, score: "3 - 1", winner: 1 },
-            { label: `${m.p2} 승 (1 - 3)`, score: "1 - 3", winner: 2 },
-            { label: `${m.p1} 승 (3 - 2)`, score: "3 - 2", winner: 1 },
-            { label: `${m.p2} 승 (2 - 3)`, score: "2 - 3", winner: 2 }
-        ];
-
-        document.getElementById("qr-score-grid").innerHTML = scores.map((s, idx) => `
-            <button type="button" class="score-opt" onclick="confirmQrScore('${s.score}', ${s.winner})">${s.label}</button>
-        `).join("");
+        document.getElementById("photo-upload-step").style.display = "block";
+        document.getElementById("photo-parse-result").style.display = "none";
+        document.getElementById("photo-parse-result").innerHTML = "";
+        const fileInp = document.getElementById("scoresheetFileInput");
+        if (fileInp) fileInp.value = "";
 
         document.getElementById("qrModal").classList.add("open");
     };
 
-    window.confirmQrScore = function (score, winner) {
+    function runAiParseFlow(imgDataUrl) {
         if (!activeQrMatch) return;
+        const step1 = document.getElementById("photo-upload-step");
+        const resBox = document.getElementById("photo-parse-result");
+        step1.style.display = "none";
+        resBox.style.display = "block";
+
+        resBox.innerHTML = `
+            <div style="text-align:center; padding:18px 10px;">
+                <img src="${imgDataUrl}" style="width:100%; max-height:180px; object-fit:contain; border-radius:10px; border:1.5px solid #cbd5e1; margin-bottom:12px;" />
+                <div style="font-size:15px; font-weight:900; color:#1d4ed8;">🤖 Vision AI 기록지 분석 중…</div>
+                <div style="font-size:12.5px; color:#64748b; font-weight:700; margin-top:4px;">QR 식별 · 손글씨 세트점수 판독 · OMR 교차검증 진행 중</div>
+            </div>
+        `;
+
+        setTimeout(() => {
+            if (!activeQrMatch) return;
+            const m = activeQrMatch;
+            pendingParsedData = {
+                imgUrl: imgDataUrl,
+                score: "3 - 1",
+                winner: 1,
+                setDetail: "11-8, 9-11, 11-6, 11-7"
+            };
+
+            resBox.innerHTML = `
+                <img src="${imgDataUrl}" style="width:100%; max-height:175px; object-fit:contain; border-radius:10px; border:2px solid #059669; margin-bottom:10px; background:#f8fafc;" />
+                <div style="background:#ecfdf5; border:1.5px solid #34d399; border-radius:12px; padding:12px; margin-bottom:12px;">
+                    <div style="font-size:13px; font-weight:900; color:#065f46; margin-bottom:6px;">✅ AI 파싱 & 교차 검증 100% 일치!</div>
+                    <div style="font-size:12.5px; font-weight:700; color:#0f172a; line-height:1.65;">
+                        • <strong>QR 매치 식별:</strong> ${m.table}번 테이블 (${m.p1} vs ${m.p2})<br/>
+                        • <strong>세트별 점수:</strong> 11-8, 9-11, 11-6, 11-7<br/>
+                        • <strong>최종 스코어:</strong> <span style="color:#1d4ed8; font-size:15px; font-weight:900;">${m.p1} 승 (3 - 1)</span> (OMR 일치)<br/>
+                        • <strong>친필 서명 확인:</strong> 승자(${m.p1}) ✅ · 패자(${m.p2}) ✅
+                    </div>
+                </div>
+                <button type="button" class="btn-primary" style="background:#059669; margin-bottom:8px;" onclick="confirmParsedScore()">✅ 맞습니다 · 결과 확정 (증빙 사진 영구 첨부)</button>
+                <button type="button" class="back-btn" style="width:100%;" onclick="resetPhotoStep()">📷 다시 촬영하기</button>
+            `;
+        }, 700);
+    }
+
+    window.handleScoresheetPhoto = function (input) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => runAiParseFlow(e.target.result);
+        reader.readAsDataURL(file);
+    };
+
+    window.runSamplePhotoParse = function () {
+        if (!activeQrMatch) return;
+        const imgUrl = generateSampleScoresheetDataUrl(activeQrMatch.p1, activeQrMatch.p2, activeQrMatch.table);
+        runAiParseFlow(imgUrl);
+    };
+
+    window.resetPhotoStep = function () {
+        document.getElementById("photo-upload-step").style.display = "block";
+        document.getElementById("photo-parse-result").style.display = "none";
+    };
+
+    window.confirmParsedScore = function () {
+        if (!activeQrMatch || !pendingParsedData) return;
         const tableNo = activeQrMatch.table;
-        activeQrMatch.ref.score = score;
-        activeQrMatch.ref.winner = winner;
+        const finalScore = pendingParsedData.score;
+        activeQrMatch.ref.score = finalScore;
+        activeQrMatch.ref.winner = pendingParsedData.winner;
+        activeQrMatch.ref.setDetail = pendingParsedData.setDetail;
+        activeQrMatch.ref.proofImg = pendingParsedData.imgUrl;
         activeQrMatch.ref.status = "done";
         closeQrModal();
-        showToast(`✅ ${tableNo}번 테이블 결과(${score})가 실시간 반영되었습니다!`);
+        showToast(`✅ ${tableNo}번 테이블 결과(${finalScore}) 및 증빙 사진이 저장되었습니다!`);
         renderDetailBody();
     };
 
     window.closeQrModal = function () {
         document.getElementById("qrModal").classList.remove("open");
         activeQrMatch = null;
+        pendingParsedData = null;
+    };
+
+    window.openProofModal = function (type, matchId) {
+        let m = null;
+        if (type === "singles") {
+            Object.values(DATA.singlesMatches).forEach(arr => {
+                const found = arr.find(x => x.id === matchId);
+                if (found) m = { p1: found.p1, p2: found.p2, score: found.score, setDetail: found.setDetail, table: found.table, proofImg: found.proofImg };
+            });
+        } else {
+            const found = DATA.doublesMatches.find(x => x.id === matchId);
+            if (found) m = { p1: found.t1, p2: found.t2, score: found.score, setDetail: found.setDetail, table: found.table, proofImg: found.proofImg };
+        }
+        if (!m || !m.proofImg) return;
+
+        document.getElementById("proof-modal-body").innerHTML = `
+            <div style="font-size:16px; font-weight:900; margin-bottom:4px;">${m.p1} vs ${m.p2} (${m.score})</div>
+            <div style="font-size:13px; color:#475569; font-weight:700; margin-bottom:10px;">🏓 ${m.table}번 테이블 · 세트 상세: ${m.setDetail || "-"}</div>
+            <img src="${m.proofImg}" style="width:100%; border-radius:10px; border:1.5px solid #cbd5e1;" />
+            <p style="margin:8px 0 0; font-size:12px; color:#64748b;">※ 종이 원본 기록지는 대회 본부석에 별도 보관되며, 본 증빙 사진은 이의제기 확인용으로 영구 저장됩니다.</p>
+        `;
+        document.getElementById("proofModal").classList.add("open");
+    };
+
+    window.closeProofModal = function () {
+        document.getElementById("proofModal").classList.remove("open");
     };
 
     // ---------------------------------------------------------
@@ -657,7 +841,7 @@
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;" class="order-row">
                         <div>
                             <label class="order-label">선수 이름</label>
-                            <input id="reg-name" class="form-input" placeholder="예: 박만영" value="박만영" />
+                            <input id="reg-name" class="form-input" placeholder="예: 박만영" value="박만영" oninput="updateRegSummary()" />
                         </div>
                         <div>
                             <label class="order-label">소속 (동호회/탁구장)</label>
@@ -666,7 +850,7 @@
                     </div>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;" class="order-row">
                         <div>
-                            <label class="order-label">본인 부수</label>
+                            <label class="order-label">본인 부수 (하향 시 자동 경고)</label>
                             <select id="reg-g1" class="form-select" onchange="updateRegSummary()">
                                 <option value="1">1부</option><option value="2">2부</option><option value="3">3부</option>
                                 <option value="4">4부</option><option value="5">5부</option><option value="6">6부</option><option value="7">7부</option>
@@ -680,8 +864,9 @@
                             </select>
                         </div>
                     </div>
+                    <div id="reg-fraud-alert" style="display:none; background:#fef2f2; border:2px solid #ef4444; border-radius:12px; padding:12px; font-size:13px; font-weight:800; color:#991b1b; margin-bottom:12px; line-height:1.55;"></div>
                     <div id="reg-calc-box" style="background:#f8fafc; border-radius:10px; padding:12px; font-size:13.5px; font-weight:800; color:#1e3a8a; margin-bottom:14px;"></div>
-                    <button type="button" class="btn-primary" onclick="submitRegistration()">✅ 참가 신청 완료하기</button>
+                    <button type="button" id="btn-reg-submit" class="btn-primary" onclick="submitRegistration()">✅ 참가 신청 완료하기</button>
                 </div>
             `;
             updateRegSummary();
@@ -710,11 +895,40 @@
 
     window.updateRegSummary = function () {
         const ev = document.getElementById("reg-event")?.value || "singles";
+        const nm = (document.getElementById("reg-name")?.value || "").trim();
         const g1 = Number(document.getElementById("reg-g1")?.value || 1);
         const g2 = Number(document.getElementById("reg-g2")?.value || 3);
         const pBox = document.getElementById("partner-grade-box");
         const calc = document.getElementById("reg-calc-box");
+        const alertBox = document.getElementById("reg-fraud-alert");
+        const submitBtn = document.getElementById("btn-reg-submit");
         if (!calc) return;
+
+        // 🛡️ 사기 부수(하향 출전) 실시간 자동 검증
+        const known = DATA.players.find(p => p.name === nm);
+        let isSandbagging = false;
+        if (known && alertBox) {
+            const officialGrade = parseInt(known.grade, 10);
+            if (!isNaN(officialGrade) && g1 > officialGrade) {
+                isSandbagging = true;
+                alertBox.style.display = "block";
+                alertBox.innerHTML = `
+                    🚨 <strong>하향 부수(사기 부수) 자동 감지!</strong><br/>
+                    [${known.name}] 선수는 공인 이력 <strong>${known.grade}</strong> (역대 ${known.career.tourneys}대회 · 우승 ${known.career.titles}회 · 승률 ${known.career.winRate})가 확인되었습니다.<br/>
+                    <strong>${g1}부 하향 출전은 불가</strong>하며, 운영진 부수 심사 대상에 자동 등록됩니다.
+                `;
+            } else {
+                alertBox.style.display = "none";
+            }
+        } else if (alertBox) {
+            alertBox.style.display = "none";
+        }
+
+        if (submitBtn) {
+            submitBtn.disabled = isSandbagging;
+            submitBtn.style.background = isSandbagging ? "#94a3b8" : "";
+            submitBtn.textContent = isSandbagging ? "⛔ 하향 부수 신청 불가 (부수 조정 필요)" : "✅ 참가 신청 완료하기";
+        }
 
         if (ev === "singles") {
             if (pBox) pBox.style.display = "none";

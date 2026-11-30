@@ -77,6 +77,7 @@
                     <button type="button" class="pill-btn" data-ev="doubles" onclick="setDetailEvent('doubles')">👥 복식 (합부수)</button>
                     <button type="button" class="pill-btn" data-ev="team" onclick="setDetailEvent('team')">🛡️ 단체전 · 전자오더지</button>
                     <button type="button" class="pill-btn" data-ev="tables" onclick="setDetailEvent('tables')">🔢 탁구대 24대</button>
+                    <button type="button" class="pill-btn" style="border-color:#0f172a; color:#0f172a;" onclick="location.href='scoresheet.html'">🖨️ 스마트 기록지 샘플</button>
                 </div>
 
                 <div id="detail-body"></div>
@@ -123,20 +124,46 @@
         </div>
     </nav>
 
-    <!-- QR 셀프 점수 입력 모달 -->
+    <!-- 📸 종이 기록지 촬영 → AI 자동 파싱 모달 -->
     <div id="qrModal" class="modal-backdrop" onclick="if(event.target===this) closeQrModal()">
-        <div class="modal-box">
+        <div class="modal-box" style="max-width:480px; max-height:90vh; overflow-y:auto;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <span class="badge badge-live">📱 탁구대 QR 셀프 점수 입력</span>
+                <span class="badge badge-live">📸 AI 종이 기록지 자동 파싱 (Paper-to-Live)</span>
                 <button type="button" class="back-btn" style="padding:4px 9px;" onclick="closeQrModal()">✕</button>
             </div>
             <h3 id="qr-match-title" style="margin:6px 0 4px; font-size:17px; font-weight:900;"></h3>
             <p id="qr-match-sub" style="margin:0 0 12px; font-size:13px; color:#64748b; font-weight:600;"></p>
-            <div style="font-size:13px; font-weight:800; color:#334155;">최종 세트 스코어 선택 (5판 3선승):</div>
-            <div id="qr-score-grid" class="score-btn-grid"></div>
-            <p style="margin:8px 0 0; font-size:12px; color:#64748b;">
-                ※ 입력 즉시 본부석 태블릿으로 전송되며, 원클릭 승인 후 다음 라운드 대진표에 자동 반영됩니다.
-            </p>
+
+            <!-- Step 1: 촬영 / 업로드 선택 -->
+            <div id="photo-upload-step">
+                <label style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border:2px dashed #93c5fd; background:#eff6ff; border-radius:14px; padding:18px 12px; cursor:pointer; text-align:center; margin-bottom:10px;">
+                    <span style="font-size:28px;">📷</span>
+                    <span style="font-size:15px; font-weight:900; color:#1d4ed8;">종이 기록지 사진 촬영 / 앨범에서 선택</span>
+                    <span style="font-size:12px; color:#475569; font-weight:600;">승자·패자 서명이 완료된 기록지를 찍어 올리세요</span>
+                    <input type="file" id="scoresheetFileInput" accept="image/*" capture="environment" style="display:none;" onchange="handleScoresheetPhoto(this)" />
+                </label>
+
+                <button type="button" class="btn-primary" style="background:#0f172a; margin-bottom:8px;" onclick="runSamplePhotoParse()">
+                    🧪 샘플 손글씨 기록지 사진으로 AI 파싱 시연
+                </button>
+                <div style="text-align:center;">
+                    <a href="scoresheet.html" style="font-size:12.5px; font-weight:800; color:#2563eb; text-decoration:none;">🖨️ 전용 스마트 기록지(A4 인쇄용) 먼저 보기 →</a>
+                </div>
+            </div>
+
+            <!-- Step 2: AI 파싱 진행 상태 & 결과 확인 -->
+            <div id="photo-parse-result" style="display:none;"></div>
+        </div>
+    </div>
+
+    <!-- 🖼️ 증빙 기록지 원본 보기 모달 -->
+    <div id="proofModal" class="modal-backdrop" onclick="if(event.target===this) closeProofModal()">
+        <div class="modal-box" style="max-width:520px; max-height:90vh; overflow-y:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span class="badge badge-done">🖼️ 공식 증빙 기록지 원본</span>
+                <button type="button" class="back-btn" style="padding:4px 9px;" onclick="closeProofModal()">✕</button>
+            </div>
+            <div id="proof-modal-body"></div>
         </div>
     </div>
 
