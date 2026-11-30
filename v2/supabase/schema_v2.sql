@@ -707,3 +707,36 @@ CREATE POLICY "mvp_all_head_to_head_logs"
     ON pingpong_v2.head_to_head_logs FOR ALL USING (true) WITH CHECK (true);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pingpong_v2 TO anon, authenticated, service_role;
+
+-- =============================================================================
+-- 18. 동호회별 독립 회원 명단 & 자체 부수 테이블 (club_slug 기준 멀티테넌트 격리)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS pingpong_v2.club_roster (
+    club_slug   TEXT NOT NULL,
+    member_name TEXT NOT NULL,
+    club_grade  TEXT NOT NULL DEFAULT '5부',
+    grade_num   SMALLINT NOT NULL DEFAULT 5,
+    is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order  INTEGER NOT NULL DEFAULT 0,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (club_slug, member_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_club_roster_slug_active
+    ON pingpong_v2.club_roster (club_slug, is_active, sort_order);
+
+DROP TRIGGER IF EXISTS trg_club_roster_updated_at ON pingpong_v2.club_roster;
+CREATE TRIGGER trg_club_roster_updated_at
+    BEFORE UPDATE ON pingpong_v2.club_roster
+    FOR EACH ROW EXECUTE FUNCTION pingpong_v2.set_updated_at();
+
+ALTER TABLE pingpong_v2.club_roster ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "mvp_all_club_roster" ON pingpong_v2.club_roster;
+CREATE POLICY "mvp_all_club_roster"
+    ON pingpong_v2.club_roster
+    FOR ALL
+    USING (true)
+    WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON pingpong_v2.club_roster TO anon, authenticated, service_role;

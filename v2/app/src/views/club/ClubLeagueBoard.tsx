@@ -59,6 +59,11 @@ import {
   upsertMatchScoreToDb,
 } from '../../core/boardRepository';
 import {
+  deleteClubRosterMember,
+  loadClubRosterFromDb,
+  upsertClubRosterMember,
+} from '../../core/clubRosterRepository';
+import {
   connectLiveRoom,
   loadLocalScores,
   saveLocalScores,
@@ -73,6 +78,7 @@ import { TournamentDashboardModal } from '../../components/tournament/Tournament
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { ClubAnalyticsDashboard } from '../../components/club/ClubAnalyticsDashboard';
 import { ClubRoundRobinMatrix } from '../../components/club/ClubRoundRobinMatrix';
+import { ClubMemberManagerModal } from '../../components/club/ClubMemberManagerModal';
 
 const CLUB_PIN = '1111';
 const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
@@ -119,6 +125,30 @@ export function ClubLeagueBoard() {
       // ignore
     }
   }, [clubSlug, members]);
+
+  // 클럽별 독립 회원 명단 DB 동기화 (`pingpong_v2.club_roster` · 대덕밸리는 `pingpong.players` 읽기 전용 fallback)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await loadClubRosterFromDb(clubSlug);
+      if (cancelled) return;
+      setRosterDbConnected(res.rosterDbConnected);
+      if (res.members.length > 0) {
+        setMembers(res.members);
+      } else if (clubSlug !== 'daedeok-valley') {
+        // 신규 타 동호회는 대덕밸리 명단과 섞이지 않도록 빈 명단(또는 해당 클럽 로컬 저장 명단) 유지
+        try {
+          const saved = localStorage.getItem(membersStorageKey(clubSlug));
+          if (!saved) setMembers([]);
+        } catch {
+          setMembers([]);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [clubSlug]);
 
   // 임원(회장·부회장·경기이사) 인증 상태
   const [officerRole, setOfficerRole] = useState<ClubOfficerRole | null>(() => {
@@ -179,6 +209,8 @@ export function ClubLeagueBoard() {
   const [quickGuestGrade, setQuickGuestGrade] = useState('5부');
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [rosterDbConnected, setRosterDbConnected] = useState(false);
   const [dbConnected, setDbConnected] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveSyncStatus>({
     connected: false,
@@ -669,38 +701,78 @@ export function ClubLeagueBoard() {
     flash('🔒 관전 전용 모드로 전환되었습니다.');
   };
 
-  // 회원 관리
-  const handleAddMember = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = newMemberName.trim();
+  // 회원 관리 (클럽별 DB `pingpong_v2.club_roster` 즉시 동기화)
+  const addMemberDirect = (rawName: string, grade: string) => {
+    const clean = rawName.trim();
     if (!clean) return;
     if (members.some((m) => m.name === clean)) {
       flash('이미 등록된 회원 이름입니다.');
       return;
     }
     const added: ClubMember = {
-      id: `cm-${Date.now()}`,
+      id: `${clubSlug}::${clean}`,
       name: clean,
-      grade: newMemberGrade,
-      gradeNum: gradeLabelToNum(newMemberGrade),
+      grade,
+      gradeNum: gradeLabelToNum(grade),
       active: true,
     };
     setMembers((prev) => [added, ...prev]);
     setSelectedIds((prev) => new Set([...prev, added.id]));
+    if (rosterDbConnected) {
+      void upsertClubRosterMember(clubSlug, added, members.length + 1);
+    }
+    flash(`✅ ${clean} (${grade}) 회원이 추가되었습니다.`);
+  };
+
+  const handleAddMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    addMemberDirect(newMemberName, newMemberGrade);
     setNewMemberName('');
-    flash(`✅ ${clean} (${newMemberGrade}) 회원이 추가되었습니다.`);
   };
 
   const updateMemberGrade = (id: string, nextGrade: string) => {
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.id === id ? { ...m, grade: nextGrade, gradeNum: gradeLabelToNum(nextGrade) } : m
-      )
-    );
+    const target = members.find((m) => m.id === id);
+    if (!target) return;
+    const updated: ClubMember = {
+      ...target,
+      grade: nextGrade,
+      gradeNum: gradeLabelToNum(nextGrade),
+    };
+    setMembers((prev) => prev.map((m) => (m.id === id ? updated : m)));
+    if (rosterDbConnected) {
+      void upsertClubRosterMember(clubSlug, updated);
+    }
+    flash(`✅ ${target.name} 회원 부수 → ${nextGrade} 변경 완료`);
   };
 
   const toggleMemberActive = (id: string) => {
-    setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, active: !m.active } : m)));
+    const target = members.find((m) => m.id === id);
+    if (!target) return;
+    const updated: ClubMember = { ...target, active: !target.active };
+    setMembers((prev) => prev.map((m) => (m.id === id ? updated : m)));
+    if (rosterDbConnected) {
+      void upsertClubRosterMember(clubSlug, updated);
+    }
+    flash(
+      updated.active
+        ? `▶️ ${target.name} 회원이 활동 회원으로 복귀했습니다.`
+        : `⏸️ ${target.name} 회원이 쉬는(휴면) 회원으로 전환되었습니다.`
+    );
+  };
+
+  const deleteMemberById = (id: string) => {
+    const target = members.find((m) => m.id === id);
+    if (!target) return;
+    setMembers((prev) => prev.filter((m) => m.id !== id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    if (rosterDbConnected) {
+      void deleteClubRosterMember(clubSlug, target.name);
+    }
+    flash(`🗑️ ${target.name} 회원이 명단에서 삭제되었습니다.`);
   };
 
   const toggleAttendee = (id: string) => {
@@ -955,6 +1027,14 @@ export function ClubLeagueBoard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMemberModalOpen(true)}
+              className="h-9 px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-black inline-flex items-center gap-1 shadow-2xs transition"
+              title="회원 추가·삭제 및 자체 부수(1~7부·선수부·희망부) 관리"
+            >
+              <Users className="w-3.5 h-3.5" /> 회원·부수 관리
+            </button>
             {isOfficer ? (
               <button
                 onClick={logoutOfficer}
@@ -1435,6 +1515,21 @@ export function ClubLeagueBoard() {
           />
         )}
       </main>
+
+      {/* 동호회별 독립 회원 명단 & 자체 부수 DB 관리 모달 */}
+      <ClubMemberManagerModal
+        open={memberModalOpen}
+        clubSlug={clubSlug}
+        clubName={clubName}
+        members={members}
+        rosterDbConnected={rosterDbConnected}
+        isOfficer={isOfficer}
+        onClose={() => setMemberModalOpen(false)}
+        onAddMember={addMemberDirect}
+        onUpdateGrade={updateMemberGrade}
+        onToggleActive={toggleMemberActive}
+        onDeleteMember={deleteMemberById}
+      />
 
       {/* 공용 점수 입력 모달 (1경기 삭제 & 결승 공동우승 지원) */}
       <ScoreInputModal
