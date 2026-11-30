@@ -204,6 +204,31 @@ export function getRoundName(matchCountInRound: number): string {
   return `${matchCountInRound * 2}강`;
 }
 
+// ITTF / 올림픽 / 기존 대덕밸리 표준 시드 포지션 생성 (8강~256강 자동 대응)
+// - 1번 시드는 최상단(1번), 2번 시드는 최하단(B번) -> 결승에서만 만남
+// - 3·4번 시드는 반대편 4분면 -> 4강에서만 1·2번 시드와 만남
+// - BYE(seedNum > qualifiersCount)는 1번 시드부터 시드 순번대로 자동 배정되며, BYE vs BYE는 수학적으로 0건 보장!
+export function generateStandardSeedPositions(B: number): number[] {
+  let arr = [1, 2];
+  while (arr.length < B) {
+    const nextSize = arr.length * 2;
+    const next: number[] = [];
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      const opp = nextSize + 1 - s;
+      // 짝수 인덱스(상단)는 [s, opp], 홀수 인덱스(하단)는 [opp, s]로 대칭 배치하여
+      // 1번 시드가 최상단(index 0), 2번 시드가 최하단(index B-1)에 정확히 위치
+      if (i % 2 === 0) {
+        next.push(s, opp);
+      } else {
+        next.push(opp, s);
+      }
+    }
+    arr = next;
+  }
+  return arr;
+}
+
 export function buildMainBracket(
   division: RawDivision,
   groupScores: Record<string, GroupMatchScore>,
@@ -217,7 +242,7 @@ export function buildMainBracket(
 
   // 각 조 1위, 2위 추출
   const winners1: BracketSlot[] = [];
-  const runners2: BracketSlot[] = [];
+  const runners2ByGroup = new Map<number, BracketSlot>();
 
   division.groups.forEach((g) => {
     const { standings, isComplete } = computeGroupStandings(g, groupScores);
@@ -230,7 +255,7 @@ export function buildMainBracket(
       groupNo: g.groupNo,
       groupRank: 1,
     });
-    runners2.push({
+    runners2ByGroup.set(g.groupNo, {
       label: `${g.groupNo}조 2위`,
       isBye: false,
       entry: second,
@@ -239,46 +264,78 @@ export function buildMainBracket(
     });
   });
 
-  // 같은 조 1위와 2위가 결승 전까지 만나지 않도록 2위 배열을 절반 회전(반대편 브래킷 배치)
-  const half = Math.ceil(runners2.length / 2);
-  const rotatedRunners = [...runners2.slice(half), ...runners2.slice(0, half)];
+  // 1) 표준 시드 포지션 배열 생성 (길이 B, 값 1..B)
+  const seedPositions = generateStandardSeedPositions(B);
+  const halfB = B / 2;
 
-  // 1라운드 매치 (B / 2 경기)에 BYE를 상·하단 브래킷에 균등 분산 배치 (BYE vs BYE 절대 발생 금지!)
-  // 그리고 조 1위 시드에게 BYE를 우선 배정!
-  const r1MatchCount = B / 2;
-  const byeCount = B - qualifiersCount;
-  const slots: BracketSlot[] = new Array(B).fill(null);
+  // 2) 시드 1..G 위치에 각 조 1위 배치하고, 각 조 1위가 상단 반구(Top Half)인지 하단 반구(Bottom Half)인지 기록
+  const seedToSlot = new Map<number, BracketSlot>();
+  const topHalfWinnerGroups: number[] = [];
+  const bottomHalfWinnerGroups: number[] = [];
 
-  const byeMatchFlags: boolean[] = Array.from({ length: r1MatchCount }, (_, m) => {
-    return Math.floor(((m + 1) * byeCount) / r1MatchCount) > Math.floor((m * byeCount) / r1MatchCount);
-  });
-
-  // BYE 매치 목록과 일반 매치 목록 분리 -> 1위 시드를 BYE 매치에 우선 배치
-  const byeMatchIndices: number[] = [];
-  const normalMatchIndices: number[] = [];
-  byeMatchFlags.forEach((isBye, m) => {
-    if (isBye) byeMatchIndices.push(m);
-    else normalMatchIndices.push(m);
-  });
-
-  const orderedMatchesForSeeds = [...byeMatchIndices, ...normalMatchIndices];
-  let wIdx = 0;
-  let rIdx = 0;
-
-  for (const m of orderedMatchesForSeeds) {
-    const isByeMatch = byeMatchFlags[m];
-    const seed = wIdx < winners1.length ? winners1[wIdx++] : null;
-    if (isByeMatch) {
-      // BYE 매치: 1위 시드 우선, 1위가 모두 소진되었으면 2위 배치 (항상 1명 vs BYE)
-      const player = seed || rotatedRunners[rIdx++];
-      slots[m * 2] = player || { label: 'BYE', isBye: true, entry: null };
-      slots[m * 2 + 1] = { label: 'BYE', isBye: true, entry: null };
-    } else {
-      // 일반 매치: 1위 시드가 남았으면 1위 vs 2위, 아니면 2위 vs 2위
-      slots[m * 2] = seed || rotatedRunners[rIdx++] || { label: 'BYE', isBye: true, entry: null };
-      slots[m * 2 + 1] = rotatedRunners[rIdx++] || { label: 'BYE', isBye: true, entry: null };
+  seedPositions.forEach((seedNum, slotIdx) => {
+    if (seedNum <= G) {
+      const w = winners1[seedNum - 1];
+      seedToSlot.set(seedNum, w);
+      if (slotIdx < halfB) topHalfWinnerGroups.push(w.groupNo!);
+      else bottomHalfWinnerGroups.push(w.groupNo!);
     }
+  });
+
+  // 3) ITTF 규정: 같은 조 1위와 2위는 반드시 반대편 반구(Opposite Half)에 배치 (결승 전 재대결 100% 차단!)
+  // 시드 G+1 .. 2G 중 상단 반구 슬롯에는 '하단 반구 1위의 같은 조 2위'를,
+  // 하단 반구 슬롯에는 '상단 반구 1위의 같은 조 2위'를 역순(스네이크) 배치
+  const topRunnerSeeds: number[] = [];
+  const bottomRunnerSeeds: number[] = [];
+  seedPositions.forEach((seedNum, slotIdx) => {
+    if (seedNum > G && seedNum <= qualifiersCount) {
+      if (slotIdx < halfB) topRunnerSeeds.push(seedNum);
+      else bottomRunnerSeeds.push(seedNum);
+    }
+  });
+
+  const forTopHalf = [...bottomHalfWinnerGroups].reverse();
+  const forBottomHalf = [...topHalfWinnerGroups].reverse();
+
+  // 혹시 홀수 조 등으로 1개 차이가 날 경우를 대비한 안전한 풀 구성
+  const remainingGroups: number[] = [];
+  topRunnerSeeds.forEach((seedNum, i) => {
+    const gno = forTopHalf[i];
+    if (gno !== undefined) {
+      seedToSlot.set(seedNum, runners2ByGroup.get(gno)!);
+    } else {
+      remainingGroups.push(seedNum);
+    }
+  });
+  bottomRunnerSeeds.forEach((seedNum, i) => {
+    const gno = forBottomHalf[i];
+    if (gno !== undefined) {
+      seedToSlot.set(seedNum, runners2ByGroup.get(gno)!);
+    } else {
+      remainingGroups.push(seedNum);
+    }
+  });
+  // 남은 미배정 2위가 있다면 빈 시드 슬롯에 채움
+  const assignedGroups = new Set<number>();
+  for (const [s, slot] of seedToSlot.entries()) {
+    if (s > G && slot.groupNo !== undefined) assignedGroups.add(slot.groupNo);
   }
+  const unassignedRunners = division.groups
+    .map((g) => g.groupNo)
+    .filter((gno) => !assignedGroups.has(gno));
+  remainingGroups.forEach((seedNum, i) => {
+    const gno = unassignedRunners[i];
+    if (gno !== undefined) {
+      seedToSlot.set(seedNum, runners2ByGroup.get(gno)!);
+    }
+  });
+
+  // 4) 최종 슬롯 배열 조립 (seedNum > qualifiersCount 인 자리는 자동으로 BYE!)
+  const slots: BracketSlot[] = seedPositions.map((seedNum) => {
+    const found = seedToSlot.get(seedNum);
+    if (found) return found;
+    return { label: 'BYE', isBye: true, entry: null };
+  });
 
   // 라운드별 매치 조립 + BYE 자동 진출 + 입력된 본선 스코어 반영
   const rounds: { roundName: string; matches: BracketMatch[] }[] = [];
