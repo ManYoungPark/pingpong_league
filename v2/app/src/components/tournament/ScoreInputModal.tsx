@@ -1,7 +1,8 @@
 // v2/app/src/components/tournament/ScoreInputModal.tsx
 // 오픈대회 & 동호회 리그 공용 원터치 세트 스코어 입력 모달
 
-import { X } from 'lucide-react';
+import { Trophy, X } from 'lucide-react';
+import { CO_CHAMPION_SCORE } from '../../core/engine/types';
 
 export interface ScoreModalTarget {
   kind: 'group' | 'bracket';
@@ -9,6 +10,7 @@ export interface ScoreModalTarget {
   title: string;
   p1Label: string;
   p2Label: string;
+  isFinal?: boolean;
 }
 
 const DEFAULT_BEST_OF_5: { label: string; s1: number; s2: number }[] = [
@@ -58,6 +60,20 @@ export function ScoreInputModal({ modal, onClose, onApply }: ScoreInputModalProp
             </button>
           ))}
         </div>
+
+        {/* 결승전 전용: 시간 종료 등으로 경기 미진행 시 공동우승 원터치 처리 */}
+        {modal.isFinal && (
+          <div className="mt-3 pt-3 border-t border-dashed border-slate-200">
+            <button
+              type="button"
+              onClick={() => onApply(CO_CHAMPION_SCORE, CO_CHAMPION_SCORE)}
+              className="w-full h-11 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-500 hover:to-yellow-500 text-slate-950 font-black text-sm inline-flex items-center justify-center gap-1.5 shadow-sm transition"
+            >
+              <Trophy className="w-4 h-4 text-amber-900" />
+              공동우승 처리 ({modal.p1Label} · {modal.p2Label})
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

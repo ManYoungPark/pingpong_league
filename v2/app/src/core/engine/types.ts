@@ -36,8 +36,14 @@ export interface DaejeonTournamentDataset {
 }
 
 export interface GroupMatchScore {
-  s1: number; // entry1 세트 승수
-  s2: number; // entry2 세트 승수
+  s1: number; // entry1 세트 승수 (결승 공동우승 시 99)
+  s2: number; // entry2 세트 승수 (결승 공동우승 시 99)
+}
+
+export const CO_CHAMPION_SCORE = 99;
+
+export function isCoChampionScore(sc?: GroupMatchScore | null): boolean {
+  return Boolean(sc && sc.s1 === CO_CHAMPION_SCORE && sc.s2 === CO_CHAMPION_SCORE);
 }
 
 export interface GroupStanding {
@@ -75,6 +81,7 @@ export interface BracketMatch {
   slot2: BracketSlot;
   score?: GroupMatchScore;
   winner?: BracketSlot;
+  isCoChampion?: boolean;
 }
 
 export interface BracketRound {
@@ -86,6 +93,7 @@ export type PlacementRank = '우승' | '준우승' | '4강' | '8강' | `${number
 
 export interface PodiumSummary {
   champion: RawEntry | null;
+  coChampions?: RawEntry[];
   runnerUp: RawEntry | null;
   semis: RawEntry[];
   quarters: RawEntry[];

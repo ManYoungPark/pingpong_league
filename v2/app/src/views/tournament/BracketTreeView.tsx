@@ -36,8 +36,8 @@ interface BracketTreeViewProps {
 const UNIT_H = 70; // Round 0 vertical pitch per match (다이어트: 92 -> 70)
 const CONN_W = 22; // 연결선 폭 (34 -> 22)
 const BADGE_COL_W = 46; // 좌/우 입상 배지 여백 (60 -> 46)
-const CHAMP_W = 148;
-const CHAMP_H = 68;
+const CHAMP_W = 196; // 우승·준우승·공동 3등 통합 입상 박스 폭
+const CHAMP_H = 104; // 우승·준우승·공동 3등 통합 입상 박스 높이
 
 export function BracketTreeView({
   rounds,
@@ -231,7 +231,7 @@ export function BracketTreeView({
 
   // 레이아웃 모드별 캔버스 크기
   const totalHeight = isSplit
-    ? Math.max(halfFirstRoundCount * UNIT_H, 230)
+    ? Math.max(halfFirstRoundCount * UNIT_H, 270)
     : firstRoundCount * UNIT_H;
 
   const totalWidth = isSplit
@@ -255,7 +255,7 @@ export function BracketTreeView({
       return (mIdx + 0.5) * Math.pow(2, rIdx) * UNIT_H;
     }
     if (rIdx === finalRoundIdx) {
-      return Math.max(totalHeight / 2 + 26, 145);
+      return Math.max(totalHeight / 2 + 44, 185);
     }
     const half = rounds[rIdx].matches.length / 2;
     const localIdx = mIdx >= half ? mIdx - half : mIdx;
@@ -620,17 +620,37 @@ export function BracketTreeView({
       {/* 최종 입상 요약 바 (우승·준우승·4강·8강 클릭 시 경로 추적!) */}
       {(podium.champion || podium.semis.length > 0 || podium.quarters.length > 0) && (
         <div className="px-4 py-2 bg-amber-50/70 border-b border-amber-200/80 flex flex-wrap items-center gap-2 text-[11px] font-bold">
-          {podium.champion && (
-            <button
-              onClick={() => {
-                const s = playerMap.get(podium.champion!.id);
-                if (s) selectSearchPlayer(s);
-              }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white font-black shadow-sm hover:bg-red-700 transition"
-            >
-              <span>우승</span>
-              <span>{podium.champion.name}</span>
-            </button>
+          {podium.coChampions && podium.coChampions.length === 2 ? (
+            <div className="inline-flex flex-wrap items-center gap-1">
+              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white font-black shadow-sm">
+                🏆 공동우승
+              </span>
+              {podium.coChampions.map((e) => (
+                <button
+                  key={e.id}
+                  onClick={() => {
+                    const s = playerMap.get(e.id);
+                    if (s) selectSearchPlayer(s);
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-red-50 border border-red-300 text-red-800 hover:bg-red-100 font-black transition"
+                >
+                  {e.name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            podium.champion && (
+              <button
+                onClick={() => {
+                  const s = playerMap.get(podium.champion!.id);
+                  if (s) selectSearchPlayer(s);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white font-black shadow-sm hover:bg-red-700 transition"
+              >
+                <span>우승</span>
+                <span>{podium.champion.name}</span>
+              </button>
+            )
           )}
           {podium.runnerUp && (
             <button
@@ -647,7 +667,7 @@ export function BracketTreeView({
           {podium.semis.length > 0 && (
             <div className="inline-flex flex-wrap items-center gap-1">
               <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black">
-                4강
+                공동 3등
               </span>
               {podium.semis.map((e) => (
                 <button
@@ -1108,8 +1128,8 @@ export function BracketTreeView({
                     }`}
                   >
                     {[
-                      { slot: m.slot1, isWin: m.winner === m.slot1, score: m.score?.s1 },
-                      { slot: m.slot2, isWin: m.winner === m.slot2, score: m.score?.s2 },
+                      { slot: m.slot1, isWin: Boolean(m.isCoChampion) || m.winner === m.slot1, score: m.score?.s1 },
+                      { slot: m.slot2, isWin: Boolean(m.isCoChampion) || m.winner === m.slot2, score: m.score?.s2 },
                     ].map((row, idx) => {
                       const entryId = row.slot.entry?.id || null;
                       const isLost = Boolean(m.winner) && !row.isWin && !row.slot.isBye;
@@ -1248,7 +1268,13 @@ export function BracketTreeView({
                                 : 'text-slate-400'
                             }`}
                           >
-                            {row.score !== undefined ? row.score : isByeMatch && row.isWin ? '승' : ''}
+                            {m.isCoChampion
+                              ? '공동'
+                              : row.score !== undefined
+                              ? row.score
+                              : isByeMatch && row.isWin
+                              ? '승'
+                              : ''}
                           </span>
                         </div>
                       );
@@ -1258,7 +1284,7 @@ export function BracketTreeView({
               });
             })}
 
-            {/* Champion Box */}
+            {/* 최종 입상 박스 (우승 / 준우승 / 공동 3등 · 공동우승 지원!) */}
             <div
               style={{
                 position: 'absolute',
@@ -1267,26 +1293,59 @@ export function BracketTreeView({
                 width: `${CHAMP_W}px`,
                 height: `${CHAMP_H}px`,
               }}
-              className={`rounded-[3px] border-2 flex flex-col items-center justify-center p-2 text-center shadow-sm ${
-                champion?.entry
-                  ? 'bg-gradient-to-br from-amber-400 to-yellow-300 border-amber-500 text-slate-950'
+              className={`rounded-md border-2 flex flex-col justify-center px-2.5 py-1.5 shadow-sm overflow-hidden ${
+                podium.champion || podium.semis.length > 0
+                  ? 'bg-gradient-to-br from-amber-50 via-yellow-50 to-amber-100 border-amber-500 text-slate-900'
                   : 'bg-white border-dashed border-slate-300 text-slate-400'
               }`}
             >
-              <Trophy
-                className={`w-4 h-4 mb-0.5 ${champion?.entry ? 'text-amber-800' : 'text-slate-300'}`}
-              />
-              {champion?.entry ? (
-                <>
-                  <div className="text-xs font-black truncate w-full">
-                    {champion.entry.name} {champion.entry.grade}
+              {podium.champion || podium.semis.length > 0 ? (
+                <div className="space-y-1 text-[11px] leading-tight">
+                  {/* 우승 / 공동우승 */}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black shrink-0">
+                      {podium.coChampions?.length === 2 ? '🏆 공동우승' : '🏆 우승'}
+                    </span>
+                    <span className="font-black text-slate-900 truncate">
+                      {podium.coChampions?.length === 2
+                        ? `${podium.coChampions[0].name} · ${podium.coChampions[1].name}`
+                        : podium.champion
+                        ? `${podium.champion.name} ${podium.champion.grade}`
+                        : '대기 중'}
+                    </span>
                   </div>
-                  <div className="text-[10px] font-bold truncate w-full opacity-80">
-                    {champion.entry.club}
+
+                  {/* 준우승 (단독 우승 시에만 표시) */}
+                  {!(podium.coChampions?.length === 2) && (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-black shrink-0">
+                        🥈 준우승
+                      </span>
+                      <span className="font-extrabold text-slate-800 truncate">
+                        {podium.runnerUp
+                          ? `${podium.runnerUp.name} ${podium.runnerUp.grade}`
+                          : '대기 중'}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* 공동 3등 (4강 진출 2명) */}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black shrink-0">
+                      🥉 공동 3등
+                    </span>
+                    <span className="font-bold text-slate-700 truncate">
+                      {podium.semis.length > 0
+                        ? podium.semis.map((e) => e.name).join(' · ')
+                        : '대기 중'}
+                    </span>
                   </div>
-                </>
+                </div>
               ) : (
-                <div className="text-[11px] font-bold">우승자 대기 중</div>
+                <div className="flex flex-col items-center justify-center text-center">
+                  <Trophy className="w-4 h-4 mb-1 text-slate-300" />
+                  <div className="text-[11px] font-bold">우승 · 준우승 · 공동 3등</div>
+                </div>
               )}
             </div>
           </div>

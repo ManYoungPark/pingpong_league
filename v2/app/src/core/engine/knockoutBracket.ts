@@ -2,14 +2,15 @@
 // ITTF 표준 재귀 시드 배치(8강~256강) + 같은 조 반대편 반구 100% 보장 + 입상(우승~8강) 집계 모듈
 
 import { computeGroupStandings } from './groupLeague';
-import type {
-  BracketMatch,
-  BracketRound,
-  BracketSlot,
-  GroupMatchScore,
-  PlacementRank,
-  PodiumSummary,
-  RawDivision,
+import {
+  isCoChampionScore,
+  type BracketMatch,
+  type BracketRound,
+  type BracketSlot,
+  type GroupMatchScore,
+  type PlacementRank,
+  type PodiumSummary,
+  type RawDivision,
 } from './types';
 
 export function getRoundName(matchCountInRound: number): string {
@@ -51,7 +52,12 @@ export function buildMainBracket(
   division: RawDivision,
   groupScores: Record<string, GroupMatchScore>,
   bracketScores: Record<string, GroupMatchScore>
-): { bracketSize: number; rounds: BracketRound[]; champion: BracketSlot | null } {
+): {
+  bracketSize: number;
+  rounds: BracketRound[];
+  champion: BracketSlot | null;
+  coChampions?: BracketSlot[];
+} {
   const G = division.groups.length;
   const qualifiersCount = G * 2;
   let B = 2;
@@ -168,10 +174,16 @@ export function buildMainBracket(
 
       let winner: BracketSlot | undefined;
       const sc = bracketScores[matchId];
+      const isFinalMatch = r === totalRounds - 1;
+      const isCoChampion = Boolean(
+        isFinalMatch && sc && isCoChampionScore(sc) && slot1.entry && slot2.entry
+      );
 
       if (slot1.isBye && !slot2.isBye) {
         winner = slot2;
       } else if (slot2.isBye && !slot1.isBye) {
+        winner = slot1;
+      } else if (isCoChampion) {
         winner = slot1;
       } else if (sc && slot1.entry && slot2.entry) {
         winner = sc.s1 >= sc.s2 ? slot1 : slot2;
@@ -186,6 +198,7 @@ export function buildMainBracket(
         slot2,
         score: sc,
         winner,
+        isCoChampion,
       });
 
       curWinners.push(
@@ -206,6 +219,10 @@ export function buildMainBracket(
     bracketSize: B,
     rounds,
     champion: finalMatch?.winner || null,
+    coChampions:
+      finalMatch?.isCoChampion && finalMatch.slot1.entry && finalMatch.slot2.entry
+        ? [finalMatch.slot1, finalMatch.slot2]
+        : undefined,
   };
 }
 
@@ -222,9 +239,15 @@ export function computePodiumAndPlacements(rounds: BracketRound[]): {
   const L = rounds.length;
   if (L === 0) return { placementMap, podium };
 
-  // 결승 -> 우승 / 준우승
+  // 결승 -> 우승 / 준우승 (또는 공동우승!)
   const finalMatch = rounds[L - 1]?.matches[0];
-  if (finalMatch?.winner?.entry) {
+  if (finalMatch?.isCoChampion && finalMatch.slot1.entry && finalMatch.slot2.entry) {
+    podium.champion = finalMatch.slot1.entry;
+    podium.coChampions = [finalMatch.slot1.entry, finalMatch.slot2.entry];
+    podium.runnerUp = null;
+    placementMap.set(finalMatch.slot1.entry.id, '우승');
+    placementMap.set(finalMatch.slot2.entry.id, '우승');
+  } else if (finalMatch?.winner?.entry) {
     podium.champion = finalMatch.winner.entry;
     placementMap.set(finalMatch.winner.entry.id, '우승');
     const loser = finalMatch.winner === finalMatch.slot1 ? finalMatch.slot2 : finalMatch.slot1;

@@ -1091,10 +1091,13 @@ export function TournamentBoard() {
             {mainBracket.champion?.entry && (
               <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 p-5 shadow-lg text-center">
                 <div className="text-xs font-black uppercase tracking-wider mb-1">
-                  🏆 {currentDiv.title} 최종 우승
+                  🏆 {currentDiv.title}{' '}
+                  {mainBracket.coChampions?.length === 2 ? '공동 우승' : '최종 우승'}
                 </div>
                 <div className="text-2xl font-black">
-                  {mainBracket.champion.entry.name} ({mainBracket.champion.entry.club})
+                  {mainBracket.coChampions?.length === 2
+                    ? `${mainBracket.coChampions[0].entry!.name} (${mainBracket.coChampions[0].entry!.club}) · ${mainBracket.coChampions[1].entry!.name} (${mainBracket.coChampions[1].entry!.club})`
+                    : `${mainBracket.champion.entry.name} (${mainBracket.champion.entry.club})`}
                 </div>
               </div>
             )}
@@ -1151,6 +1154,7 @@ export function TournamentBoard() {
                     title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
                     p1Label: m.slot1.entry!.name,
                     p2Label: m.slot2.entry!.name,
+                    isFinal: m.roundName === '결승',
                   })
                 }
               />
@@ -1167,6 +1171,7 @@ export function TournamentBoard() {
                     title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
                     p1Label: m.slot1.entry!.name,
                     p2Label: m.slot2.entry!.name,
+                    isFinal: m.roundName === '결승',
                   })
                 }
               />
