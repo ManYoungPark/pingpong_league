@@ -737,36 +737,34 @@ export function TournamentBuilder() {
                   이 종목에 접수된 참가자가 없습니다. 2단계에서 참가자를 접수해 주세요.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 overflow-hidden bg-white">
                   {previewResult.groups.map((g) => (
                     <div
                       key={g.groupNo}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5"
+                      className="px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 hover:bg-slate-50/80 transition"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="bg-slate-900 text-white text-xs font-black px-2 py-0.5 rounded">
-                          {g.groupNo}조
-                        </span>
-                        <span className="text-[11px] font-bold text-slate-500">
-                          {g.entries.length}명/팀
-                        </span>
-                      </div>
-                      {g.entries.map((e, i) => (
-                        <div
-                          key={e.id}
-                          className="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200 flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-black text-slate-900 truncate">
-                              {i + 1}. {e.name}{' '}
-                              <span className="text-blue-600">{e.grade}</span>
-                            </div>
-                            <div className="text-[10.5px] font-semibold text-slate-500 truncate">
-                              {e.club}
-                            </div>
+                      <span className="bg-slate-900 text-white text-xs font-black px-2.5 py-1 rounded-md shrink-0 w-fit min-w-[46px] text-center">
+                        {g.groupNo}조
+                      </span>
+                      <div className="flex-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                        {g.entries.map((e, i) => (
+                          <div
+                            key={e.id}
+                            className="inline-flex items-baseline gap-1 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1"
+                          >
+                            <span className="text-[11px] font-bold text-slate-400">{i + 1}.</span>
+                            <span className="font-black text-slate-900">{e.name}</span>
+                            {e.grade && (
+                              <span className="text-[11px] font-extrabold text-blue-600">
+                                {e.grade}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              ({e.club})
+                            </span>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>
