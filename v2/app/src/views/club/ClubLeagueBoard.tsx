@@ -314,6 +314,7 @@ export function ClubLeagueBoard() {
             champion={splitBrackets.upper.champion}
             eventType="singles"
             forcedDirection="ltr"
+            sublineMode="groupRank"
             compactTitle={`🏆 상위 토너먼트 (${splitBrackets.upper.bracketSize}강, BYE ${upperByeCount}개)`}
             onSelectMatch={(m) =>
               requestScore({
@@ -333,6 +334,7 @@ export function ClubLeagueBoard() {
               champion={splitBrackets.lower.champion}
               eventType="singles"
               forcedDirection="rtl"
+              sublineMode="groupRank"
               compactTitle={`🥈 하위 토너먼트 (${splitBrackets.lower.bracketSize}강, BYE ${lowerByeCount}개)`}
               onSelectMatch={(m) =>
                 requestScore({

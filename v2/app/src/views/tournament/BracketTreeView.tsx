@@ -35,6 +35,8 @@ interface BracketTreeViewProps {
   forcedDirection?: 'ltr' | 'rtl';
   /** 컴팩트 헤더 제목 (상위 토너먼트 / 하위 토너먼트 나란히 배치 시 간결한 툴바 + CHAMPION 박스 사용) */
   compactTitle?: string;
+  /** 선수 박스 2번째 줄 표시 내용: 'club'(오픈대회 기본 · 동호회명) | 'groupRank'(동호회 리그 · 1조 1위 등 예선 순위) */
+  sublineMode?: 'club' | 'groupRank';
 }
 
 const SLOT_PITCH = 40; // 1라운드 개별 선수 박스 세로 간격 (1박스 = 1명)
@@ -52,6 +54,7 @@ export function BracketTreeView({
   onSimulateBracket,
   forcedDirection,
   compactTitle,
+  sublineMode = 'club',
 }: BracketTreeViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const r1Count = rounds[0]?.matches.length || 0;
@@ -220,7 +223,8 @@ export function BracketTreeView({
   const r0BoxW = eventType === 'team' ? 148 : 118;
   const nextBoxW = cardStyle === 'uniform' ? r0BoxW : eventType === 'team' ? 120 : 90;
   const getBoxW = (rIdx: number) => (rIdx === 0 ? r0BoxW : nextBoxW);
-  const getBoxH = (rIdx: number) => (rIdx === 0 || cardStyle === 'uniform' ? 34 : 28);
+  const getBoxH = (rIdx: number) =>
+    rIdx === 0 || cardStyle === 'uniform' || sublineMode === 'groupRank' ? 34 : 28;
 
   const champBoxW = isCompactMode ? 120 : CHAMP_W;
   const champBoxH = isCompactMode ? 58 : CHAMP_H;
@@ -1021,7 +1025,7 @@ export function BracketTreeView({
             {rounds.map((r, rIdx) => {
               const boxW = getBoxW(rIdx);
               const boxH = getBoxH(rIdx);
-              const showSubline = rIdx === 0 || cardStyle === 'uniform';
+              const showSubline = rIdx === 0 || cardStyle === 'uniform' || sublineMode === 'groupRank';
 
               return r.matches.map((m, mIdx) => {
                 const isByeMatch = m.slot1.isBye || m.slot2.isBye;
@@ -1059,7 +1063,9 @@ export function BracketTreeView({
                       onMouseLeave={() => setHoveredEntryId(null)}
                       title={
                         row.slot.entry
-                          ? `${row.slot.entry.name} ${row.slot.entry.grade} (${row.slot.entry.club}) · ${row.slot.label}`
+                          ? sublineMode === 'groupRank'
+                            ? `${row.slot.entry.name} ${row.slot.entry.grade} · ${row.slot.label}`
+                            : `${row.slot.entry.name} ${row.slot.entry.grade} (${row.slot.entry.club}) · ${row.slot.label}`
                           : row.slot.label
                       }
                       style={{
@@ -1123,7 +1129,7 @@ export function BracketTreeView({
                         </div>
                         {showSubline && row.slot.entry && eventType === 'singles' && (
                           <div className="text-[9.5px] font-semibold text-slate-500 truncate leading-tight">
-                            {row.slot.entry.club}
+                            {sublineMode === 'groupRank' ? row.slot.label : row.slot.entry.club}
                           </div>
                         )}
                         {showSubline &&
@@ -1235,6 +1241,11 @@ export function BracketTreeView({
                       {podium.champion.name}{' '}
                       <span className="text-[11px] text-red-600">{podium.champion.grade}</span>
                     </div>
+                    {sublineMode === 'groupRank' && champion?.label && (
+                      <div className="text-[10px] font-bold text-slate-600 truncate w-full leading-tight mt-0.5">
+                        {champion.label}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="text-[11px] font-bold">우승 대기</div>
