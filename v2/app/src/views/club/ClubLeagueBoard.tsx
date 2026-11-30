@@ -210,6 +210,11 @@ export function ClubLeagueBoard() {
   const [quickGuestGrade, setQuickGuestGrade] = useState('5부');
   // 조별 조편성 수정 모드 상태 (해당 조만 점수 입력 잠금 + 선수 이동/추가 활성)
   const [editingGroupNos, setEditingGroupNos] = useState<Set<number>>(() => new Set());
+  // 예선 미완료 시 상·하위부 본선 시작 차단 안내 팝업
+  const [bracketGuardModal, setBracketGuardModal] = useState<{
+    title: string;
+    items: string[];
+  } | null>(null);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
@@ -1032,6 +1037,50 @@ export function ClubLeagueBoard() {
     [groups, groupScores]
   );
 
+  // 모든 조 예선 완료 + 완전 동률 수동 확정 + 조편성 수정 완료 여부 검증
+  const validateReadyForBrackets = (): boolean => {
+    const items: string[] = [];
+
+    if (editingGroupNos.size > 0) {
+      const list = Array.from(editingGroupNos).sort((a, b) => a - b);
+      items.push(`조편성 수정 중인 조가 있습니다 (${list.map((n) => `${n}조`).join(', ')}) — 먼저 [✅ 조편성 완료]를 눌러주세요.`);
+    }
+
+    groups.forEach((g) => {
+      const upperCut = Math.round(g.entries.length / 2);
+      const res = computeGroupStandings(g, groupScores, upperCut, manualRanksByGroup[g.groupNo]);
+      if (!res.isComplete) {
+        const remain = res.totalMatches - res.completedCount;
+        items.push(`${g.groupNo}조: 아직 ${remain}경기 남음 (${res.completedCount}/${res.totalMatches}경기 완료)`);
+      } else if (res.hasUnresolvedTie) {
+        items.push(`${g.groupNo}조: 완전 동률(공동 순위) 발생 — 순위 배지를 눌러 수동 확정해 주세요.`);
+      }
+    });
+
+    if (items.length > 0) {
+      setBracketGuardModal({
+        title: '아직 상·하위부 본선을 시작할 수 없습니다',
+        items,
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const allGroupsReadyForBrackets =
+    groups.length > 0 &&
+    editingGroupNos.size === 0 &&
+    completedGroupsCount === groups.length &&
+    groups.every(
+      (g) =>
+        !computeGroupStandings(
+          g,
+          groupScores,
+          Math.round(g.entries.length / 2),
+          manualRanksByGroup[g.groupNo]
+        ).hasUnresolvedTie
+    );
+
   // 실제 등록 회원 기준 정확한 선택 인원 카운트 (유령 ID 카운트 방지)
   const selectedCount = useMemo(
     () => members.filter((m) => selectedIds.has(m.id)).length,
@@ -1162,7 +1211,10 @@ export function ClubLeagueBoard() {
             <ClipboardList className="w-4 h-4" /> 예선 ({completedGroupsCount}/{groups.length}조)
           </button>
           <button
-            onClick={() => setMainTab('bracket')}
+            onClick={() => {
+              if (!validateReadyForBrackets()) return;
+              setMainTab('bracket');
+            }}
             className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
               mainTab === 'bracket' ? 'bg-white text-amber-700 shadow' : 'text-slate-600'
             }`}
@@ -1413,6 +1465,7 @@ export function ClubLeagueBoard() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!validateReadyForBrackets()) return;
                     setShowInlineBrackets(true);
                     setTimeout(() => {
                       document
@@ -1420,7 +1473,11 @@ export function ClubLeagueBoard() {
                         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 80);
                   }}
-                  className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
+                  className={`h-9 px-3.5 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition ${
+                    allGroupsReadyForBrackets
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-slate-200 hover:bg-slate-300 text-slate-600'
+                  }`}
                 >
                   <Trophy className="w-4 h-4" /> 상·하위부 본선 시작 ↓
                 </button>
@@ -1598,6 +1655,53 @@ export function ClubLeagueBoard() {
           />
         )}
       </main>
+
+      {/* 예선 미완료 시 상·하위부 본선 시작 차단 안내 팝업 */}
+      {bracketGuardModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setBracketGuardModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border-2 border-amber-300 shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2">
+              <div className="text-sm font-black text-amber-950 flex items-center gap-1.5">
+                ⚠️ {bracketGuardModal.title}
+              </div>
+              <button
+                type="button"
+                onClick={() => setBracketGuardModal(null)}
+                className="p-1 rounded-lg hover:bg-amber-100 text-amber-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs font-bold text-slate-600">
+                모든 조의 예선 경기와 동률 순위 확정이 끝나야 상·하위부 본선 대진표를 생성할 수
+                있습니다.
+              </p>
+              <ul className="space-y-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-extrabold text-slate-800">
+                {bracketGuardModal.items.map((msg, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <span className="text-rose-500 shrink-0">•</span>
+                    <span>{msg}</span>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => setBracketGuardModal(null)}
+                className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black transition"
+              >
+                확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 🎴 고스톱(화투) 순차 조 뽑기 모달 */}
       <HwatuDrawModal
