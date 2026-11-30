@@ -782,11 +782,21 @@ export function TournamentBuilder() {
                       onClick={() => {
                         const ds = convertDraftToDataset(draft);
                         const target = ds.divisions.find((d) => d.id === previewDiv.id);
-                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false);
+                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false, 2);
                       }}
                       className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
                     >
-                      📄 이 종목 예선 기록지 (A4)
+                      📄 예선 기록지 (2조/장)
+                    </button>
+                    <button
+                      onClick={() => {
+                        const ds = convertDraftToDataset(draft);
+                        const target = ds.divisions.find((d) => d.id === previewDiv.id);
+                        if (target) printGroupScoresheets(ds.tournamentTitle, target, {}, false, 4);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-600 hover:text-white text-indigo-800 text-xs font-black transition"
+                    >
+                      📄 예선 기록지 (4조/장)
                     </button>
                     <button
                       onClick={() => {
