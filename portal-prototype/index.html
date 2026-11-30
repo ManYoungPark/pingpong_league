@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>🏓 핑퐁라이브 · 탁구대회 & 동호회 통합 포털 (프로토타입)</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+    <div class="app-shell">
+        <!-- Sticky Top Header + Global Instant Search -->
+        <header class="top-header">
+            <div class="header-row">
+                <div class="brand" onclick="goHome()" style="cursor:pointer;">
+                    <span>🏓 핑퐁라이브</span>
+                    <span class="brand-badge">PROTOTYPE</span>
+                </div>
+                <button type="button" class="tv-btn" onclick="openTvModal()">📺 체육관 전광판</button>
+            </div>
+
+            <div class="search-wrap">
+                <span class="search-icon">🔍</span>
+                <input
+                    id="globalSearch"
+                    class="search-input"
+                    type="text"
+                    placeholder="선수 이름, 동호회(클럽), 대회명 검색…"
+                    autocomplete="off"
+                />
+                <button id="searchClearBtn" class="search-clear" type="button" onclick="clearSearch()">✕</button>
+            </div>
+
+            <div class="quick-chips">
+                <button type="button" class="q-chip" onclick="quickSearch('박만영')">⭐ 박만영</button>
+                <button type="button" class="q-chip" onclick="quickSearch('대덕밸리')">🏢 대덕밸리 (소속 모아보기)</button>
+                <button type="button" class="q-chip" onclick="quickSearch('서상국')">🏓 서상국</button>
+                <button type="button" class="q-chip" onclick="quickSearch('유성탁구클럽')">🏢 유성탁구클럽</button>
+                <button type="button" class="q-chip" onclick="quickSearch('유성구청장배')">🏆 유성구청장배</button>
+            </div>
+        </header>
+
+        <main class="main-content">
+            <!-- 1. 홈 포털 (진행 중 / 접수 중 / 역대 기록) -->
+            <section id="view-home" class="view-section active">
+                <div id="pinned-container"></div>
+
+                <div class="seg-tabs">
+                    <button type="button" class="seg-btn active" data-filter="live" onclick="setHomeFilter('live')">🔴 진행 중 (2)</button>
+                    <button type="button" class="seg-btn" data-filter="open" onclick="setHomeFilter('open')">🗓️ 접수 중 (2)</button>
+                    <button type="button" class="seg-btn" data-filter="finished" onclick="setHomeFilter('finished')">📚 역대 기록 (3)</button>
+                </div>
+
+                <div id="tournament-list"></div>
+            </section>
+
+            <!-- 2. 통합 검색 결과 -->
+            <section id="view-search" class="view-section">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h2 id="search-title" style="margin:0; font-size:17px; font-weight:900;">🔍 통합 검색</h2>
+                    <button type="button" class="back-btn" onclick="clearSearch()">홈으로</button>
+                </div>
+                <div id="search-results"></div>
+            </section>
+
+            <!-- 3. 대회 상세 뷰 (단식 / 복식 / 단체전 전자오더지 / 탁구대 현황) -->
+            <section id="view-detail" class="view-section">
+                <div class="back-bar">
+                    <button type="button" class="back-btn" onclick="goHome()">← 목록</button>
+                    <div style="flex:1; min-width:0;">
+                        <div id="detail-title" style="font-size:16px; font-weight:900; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+                        <div id="detail-sub" style="font-size:12.5px; color:#64748b; font-weight:700;"></div>
+                    </div>
+                </div>
+
+                <div class="pill-row" id="event-tabs">
+                    <button type="button" class="pill-btn active" data-ev="singles" onclick="setDetailEvent('singles')">🏓 개인단식</button>
+                    <button type="button" class="pill-btn" data-ev="doubles" onclick="setDetailEvent('doubles')">👥 복식 (합부수)</button>
+                    <button type="button" class="pill-btn" data-ev="team" onclick="setDetailEvent('team')">🛡️ 단체전 · 전자오더지</button>
+                    <button type="button" class="pill-btn" data-ev="tables" onclick="setDetailEvent('tables')">🔢 탁구대 24대</button>
+                </div>
+
+                <div id="detail-body"></div>
+            </section>
+
+            <!-- 4. 내 경기 / 우리 클럽 즐겨찾기 -->
+            <section id="view-my" class="view-section">
+                <h2 style="margin:0 0 12px; font-size:18px; font-weight:900;">⭐ 내 경기 & 우리 클럽</h2>
+                <div id="my-content"></div>
+            </section>
+
+            <!-- 5. 온라인 참가 신청 (개인 / 클럽 일괄) -->
+            <section id="view-register" class="view-section">
+                <h2 style="margin:0 0 6px; font-size:18px; font-weight:900;">📝 대회 온라인 참가 신청</h2>
+                <p style="margin:0 0 14px; font-size:13.5px; color:#64748b; font-weight:600;">
+                    로그인 없이 개인 신청 또는 동호회(탁구장) 총무 일괄 접수를 체험해 보세요.
+                </p>
+
+                <div class="seg-tabs" style="margin-bottom:14px;">
+                    <button type="button" class="seg-btn active" id="reg-mode-ind" onclick="setRegMode('individual')">👤 개인 / 복식 접수</button>
+                    <button type="button" class="seg-btn" id="reg-mode-club" onclick="setRegMode('club')">🏢 소속(클럽) 일괄 접수</button>
+                </div>
+
+                <div id="reg-form-wrap"></div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Bottom Mobile Navigation -->
+    <nav class="bottom-nav">
+        <div class="bottom-nav-inner">
+            <button type="button" class="nav-item active" data-nav="home" onclick="switchNav('home')">
+                <span class="ico">🏠</span><span>대회 홈</span>
+            </button>
+            <button type="button" class="nav-item" data-nav="search" onclick="switchNav('search')">
+                <span class="ico">🔍</span><span>검색</span>
+            </button>
+            <button type="button" class="nav-item" data-nav="my" onclick="switchNav('my')">
+                <span class="ico">⭐</span><span>내 경기</span>
+            </button>
+            <button type="button" class="nav-item" data-nav="register" onclick="switchNav('register')">
+                <span class="ico">📝</span><span>참가신청</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- QR 셀프 점수 입력 모달 -->
+    <div id="qrModal" class="modal-backdrop" onclick="if(event.target===this) closeQrModal()">
+        <div class="modal-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span class="badge badge-live">📱 탁구대 QR 셀프 점수 입력</span>
+                <button type="button" class="back-btn" style="padding:4px 9px;" onclick="closeQrModal()">✕</button>
+            </div>
+            <h3 id="qr-match-title" style="margin:6px 0 4px; font-size:17px; font-weight:900;"></h3>
+            <p id="qr-match-sub" style="margin:0 0 12px; font-size:13px; color:#64748b; font-weight:600;"></p>
+            <div style="font-size:13px; font-weight:800; color:#334155;">최종 세트 스코어 선택 (5판 3선승):</div>
+            <div id="qr-score-grid" class="score-btn-grid"></div>
+            <p style="margin:8px 0 0; font-size:12px; color:#64748b;">
+                ※ 입력 즉시 본부석 태블릿으로 전송되며, 원클릭 승인 후 다음 라운드 대진표에 자동 반영됩니다.
+            </p>
+        </div>
+    </div>
+
+    <!-- 체육관 TV 전광판 모드 모달 -->
+    <div id="tvModal" class="modal-backdrop" onclick="if(event.target===this) closeTvModal()">
+        <div class="tv-modal-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+                <div>
+                    <span class="badge badge-live" style="background:#064e3b; color:#6ee7b7; border-color:#059669;">● LIVE 체육관 대형 TV 전광판 모드</span>
+                    <h2 style="margin:6px 0 0; font-size:20px; font-weight:900;">제15회 대전 유성구청장배 · 실시간 탁구대 호출 현황</h2>
+                </div>
+                <button type="button" class="btn-ghost-white" onclick="closeTvModal()">닫기 ✕</button>
+            </div>
+            <div id="tv-board-body"></div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script src="mock_tournaments.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
