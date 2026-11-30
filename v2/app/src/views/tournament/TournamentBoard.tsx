@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Search,
@@ -16,6 +16,12 @@ import {
 } from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
 import { parseTournamentExcel } from '../../core/excelParser';
+import {
+  connectLiveRoom,
+  loadLocalScores,
+  type LiveRoomHandle,
+  type LiveSyncStatus,
+} from '../../core/liveSync';
 import {
   buildMainBracket,
   computeGroupStandings,
@@ -61,13 +67,91 @@ export function TournamentBoard() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [highlightedGroupNo, setHighlightedGroupNo] = useState<number | null>(null);
 
-  // 부문별 예선 스코어 & 본선 스코어 저장 (메모리 상태)
+  // 실시간 동기화 방 ID (기본 대전협회장배는 고정 방 ID, 업로드 엑셀은 파일명 기반)
+  const roomId = useMemo(() => {
+    if (!isUploadedData) return 'daejeon_8th_live';
+    return `excel_${dataset.tournamentTitle.replace(/[^a-zA-Z0-9가-힣]/g, '').slice(0, 24) || 'custom'}`;
+  }, [isUploadedData, dataset.tournamentTitle]);
+
+  // 부문별 예선 스코어 & 본선 스코어 저장 (localStorage 복구 + Supabase Realtime 실시간 전 기기 동기화!)
   const [groupScoresByDiv, setGroupScoresByDiv] = useState<
     Record<string, Record<string, GroupMatchScore>>
-  >({});
+  >(() => loadLocalScores('daejeon_8th_live')?.groupScoresByDiv || {});
   const [bracketScoresByDiv, setBracketScoresByDiv] = useState<
     Record<string, Record<string, GroupMatchScore>>
-  >({});
+  >(() => loadLocalScores('daejeon_8th_live')?.bracketScoresByDiv || {});
+
+  const [liveStatus, setLiveStatus] = useState<LiveSyncStatus>({
+    connected: false,
+    onlineCount: 1,
+    lastSyncedAt: null,
+  });
+  const [syncFlashMsg, setSyncFlashMsg] = useState<string | null>(null);
+
+  const liveRoomRef = useRef<LiveRoomHandle | null>(null);
+  const latestScoresRef = useRef({
+    groupScoresByDiv,
+    bracketScoresByDiv,
+    updatedAt: loadLocalScores(roomId)?.updatedAt || 0,
+  });
+  latestScoresRef.current.groupScoresByDiv = groupScoresByDiv;
+  latestScoresRef.current.bracketScoresByDiv = bracketScoresByDiv;
+
+  useEffect(() => {
+    // 방 전환 시 로컬 저장본 먼저 복구
+    const saved = loadLocalScores(roomId);
+    if (saved) {
+      setGroupScoresByDiv(saved.groupScoresByDiv);
+      setBracketScoresByDiv(saved.bracketScoresByDiv);
+      latestScoresRef.current = {
+        groupScoresByDiv: saved.groupScoresByDiv,
+        bracketScoresByDiv: saved.bracketScoresByDiv,
+        updatedAt: saved.updatedAt,
+      };
+    }
+
+    const handle = connectLiveRoom(
+      roomId,
+      () => ({
+        groupScoresByDiv: latestScoresRef.current.groupScoresByDiv,
+        bracketScoresByDiv: latestScoresRef.current.bracketScoresByDiv,
+        updatedAt: latestScoresRef.current.updatedAt,
+        senderId: '',
+      }),
+      (remote) => {
+        latestScoresRef.current = {
+          groupScoresByDiv: remote.groupScoresByDiv,
+          bracketScoresByDiv: remote.bracketScoresByDiv,
+          updatedAt: remote.updatedAt,
+        };
+        setGroupScoresByDiv(remote.groupScoresByDiv);
+        setBracketScoresByDiv(remote.bracketScoresByDiv);
+        setSyncFlashMsg('🔄 다른 기기에서 점수가 실시간 반영되었습니다');
+        setTimeout(() => setSyncFlashMsg(null), 2400);
+      },
+      (status) => setLiveStatus(status)
+    );
+    liveRoomRef.current = handle;
+
+    return () => {
+      handle.disconnect();
+      liveRoomRef.current = null;
+    };
+  }, [roomId]);
+
+  const commitScores = (
+    nextGroup: Record<string, Record<string, GroupMatchScore>>,
+    nextBracket: Record<string, Record<string, GroupMatchScore>>
+  ) => {
+    latestScoresRef.current = {
+      groupScoresByDiv: nextGroup,
+      bracketScoresByDiv: nextBracket,
+      updatedAt: Date.now(),
+    };
+    setGroupScoresByDiv(nextGroup);
+    setBracketScoresByDiv(nextBracket);
+    liveRoomRef.current?.broadcastScores(nextGroup, nextBracket);
+  };
 
   // 스코어 입력 모달 상태
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
@@ -241,21 +325,23 @@ export function TournamentBoard() {
   const applyScore = (s1: number, s2: number) => {
     if (!scoreModal) return;
     if (scoreModal.kind === 'group') {
-      setGroupScoresByDiv((prev) => ({
-        ...prev,
+      const nextGroup = {
+        ...groupScoresByDiv,
         [currentDiv.id]: {
-          ...(prev[currentDiv.id] || {}),
+          ...(groupScoresByDiv[currentDiv.id] || {}),
           [scoreModal.key]: { s1, s2 },
         },
-      }));
+      };
+      commitScores(nextGroup, bracketScoresByDiv);
     } else {
-      setBracketScoresByDiv((prev) => ({
-        ...prev,
+      const nextBracket = {
+        ...bracketScoresByDiv,
         [currentDiv.id]: {
-          ...(prev[currentDiv.id] || {}),
+          ...(bracketScoresByDiv[currentDiv.id] || {}),
           [scoreModal.key]: { s1, s2 },
         },
-      }));
+      };
+      commitScores(groupScoresByDiv, nextBracket);
     }
     setScoreModal(null);
   };
@@ -263,8 +349,9 @@ export function TournamentBoard() {
   // 데모용: 현재 부문 예선 전 경기 랜덤 자동 채우기 (본선 자동 진출 즉시 확인!)
   const simulateAllGroups = () => {
     const next = simulateRandomGroupScores(currentDiv);
-    setGroupScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: next }));
-    setBracketScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: {} }));
+    const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: next };
+    const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: {} };
+    commitScores(nextGroup, nextBracket);
   };
 
   // 데모용: 예선 미완료 시 예선까지 포함해 본선 결승 우승자까지 한 번에 랜덤 시뮬레이션!
@@ -273,15 +360,17 @@ export function TournamentBoard() {
       groupProgress.completedGroups < groupProgress.totalGroups
         ? simulateRandomGroupScores(currentDiv)
         : curGroupScores;
-    const nextBracket = simulateRandomBracketScores(currentDiv, baseGroupScores);
-    setGroupScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: baseGroupScores }));
-    setBracketScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: nextBracket }));
+    const nextBracketScores = simulateRandomBracketScores(currentDiv, baseGroupScores);
+    const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: baseGroupScores };
+    const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: nextBracketScores };
+    commitScores(nextGroup, nextBracket);
     setStageTab('bracket');
   };
 
   const resetDivisionScores = () => {
-    setGroupScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: {} }));
-    setBracketScoresByDiv((prev) => ({ ...prev, [currentDiv.id]: {} }));
+    const nextGroup = { ...groupScoresByDiv, [currentDiv.id]: {} };
+    const nextBracket = { ...bracketScoresByDiv, [currentDiv.id]: {} };
+    commitScores(nextGroup, nextBracket);
   };
 
   return (
@@ -295,10 +384,30 @@ export function TournamentBoard() {
                 <span className="text-base md:text-lg font-black text-slate-900">
                   🏓 {dataset.tournamentTitle}
                 </span>
-                <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
-                  {isUploadedData ? '📂 엑셀 업로드' : '● LIVE 실데이터'}
+                <span
+                  className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                    liveStatus.connected
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-slate-100 text-slate-500 border-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      liveStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    }`}
+                  />
+                  {liveStatus.connected
+                    ? `실시간 중계 · ${liveStatus.onlineCount}명 접속`
+                    : isUploadedData
+                    ? '📂 엑셀 업로드'
+                    : '실시간 연결 중…'}
                 </span>
               </div>
+              {syncFlashMsg && (
+                <div className="mt-1 inline-block text-[11px] font-black px-2.5 py-0.5 rounded-full bg-blue-600 text-white shadow-sm">
+                  {syncFlashMsg}
+                </div>
+              )}
               <div className="text-xs font-semibold text-slate-500">
                 단식 {stats.singlesPlayers.toLocaleString()}명 · 단체전 {stats.teamsCount.toLocaleString()}팀 ·{' '}
                 {dataset.divisions.length}개 종목 (예선 3명 1조 → 상위 2명 본선 진출)
