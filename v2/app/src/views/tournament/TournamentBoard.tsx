@@ -302,8 +302,8 @@ export function TournamentBoard() {
 
   return (
     <div className="min-h-screen bg-slate-100 pb-16">
-      {/* Top Sticky Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
+      {/* Top Header (PC에서만 sticky, 모바일에서는 트리 대진표 시야 확보를 위해 일반 스크롤) */}
+      <header className="md:sticky md:top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Trophy, ZoomIn, ZoomOut, Dices, Search, X } from 'lucide-react';
+import { Trophy, ZoomIn, ZoomOut, Dices, Search, X, Maximize2, Minimize2 } from 'lucide-react';
 import type { BracketMatch, BracketSlot, RawEntry } from '../../core/tournamentEngine';
 
 interface BracketRound {
@@ -48,8 +48,13 @@ export function BracketTreeView({
 }: BracketTreeViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const r1Count = rounds[0]?.matches.length || 0;
-  const defaultZoom = r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
-  const [zoom, setZoom] = useState<number>(defaultZoom);
+  const computeDefaultZoom = () => {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    if (isMobile) return r1Count >= 64 ? 0.55 : 0.65;
+    return r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1;
+  };
+  const [zoom, setZoom] = useState<number>(computeDefaultZoom);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
   const [pinnedEntryId, setPinnedEntryId] = useState<string | null>(null);
   const [treeSearch, setTreeSearch] = useState<string>('');
@@ -57,7 +62,7 @@ export function BracketTreeView({
   const activeTrackId = hoveredEntryId || pinnedEntryId;
 
   useEffect(() => {
-    setZoom(r1Count >= 64 ? 0.75 : r1Count >= 32 ? 0.85 : 1);
+    setZoom(computeDefaultZoom());
     setPinnedEntryId(null);
     setTreeSearch('');
   }, [r1Count, rounds[0]?.matches[0]?.slot1?.entry?.id]);
@@ -294,36 +299,42 @@ export function BracketTreeView({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-white flex flex-col overflow-hidden'
+          : 'bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden'
+      }
+    >
       {/* Toolbar */}
-      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-extrabold text-slate-600 mr-1">빠른 이동:</span>
+      <div className="px-3 md:px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
+          <span className="text-[11px] font-extrabold text-slate-500 shrink-0 hidden sm:inline">빠른 이동:</span>
           {rounds.map((r, idx) => (
             <button
               key={`jump-${r.roundName}`}
               onClick={() => scrollToRound(idx, idx >= rounds.length - 2)}
-              className="h-7 px-2.5 rounded-full bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-black text-slate-700 transition"
+              className="h-7 px-2.5 rounded-full bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 text-[11px] font-black text-slate-700 transition whitespace-nowrap shrink-0"
             >
               {r.roundName}
             </button>
           ))}
           <button
             onClick={() => scrollToRound(rounds.length, true)}
-            className="h-7 px-2.5 rounded-full bg-amber-100 border border-amber-300 hover:bg-amber-200 text-[11px] font-black text-amber-900 transition"
+            className="h-7 px-2.5 rounded-full bg-amber-100 border border-amber-300 hover:bg-amber-200 text-[11px] font-black text-amber-900 transition whitespace-nowrap shrink-0"
           >
             🏆 우승
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 ml-auto">
           {onSimulateBracket && (
             <button
               onClick={() => {
                 onSimulateBracket();
                 setTimeout(() => scrollToRound(Math.max(0, rounds.length - 2), true), 120);
               }}
-              className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1 shadow-sm transition"
+              className="hidden md:inline-flex h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black items-center gap-1 shadow-sm transition"
               title="본선 전체를 랜덤 점수로 우승자까지 한 번에 시뮬레이션합니다"
             >
               <Dices className="w-3.5 h-3.5" /> 본선 랜덤 완성
@@ -331,13 +342,13 @@ export function BracketTreeView({
           )}
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}
               className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
               title="축소"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="text-xs font-black text-slate-700 w-10 text-center">
+            <span className="text-[11px] font-black text-slate-700 w-9 text-center">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -348,6 +359,25 @@ export function BracketTreeView({
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </div>
+          <button
+            onClick={() => setIsFullscreen((f) => !f)}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-black inline-flex items-center gap-1 transition ${
+              isFullscreen
+                ? 'bg-slate-900 text-white'
+                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
+            }`}
+            title="스마트폰/태블릿에서 트리 대진표를 화면 가득 채워 봅니다"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" /> 닫기
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" /> 전체화면
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -538,7 +568,12 @@ export function BracketTreeView({
       )}
 
       {/* Scrollable Bracket Canvas */}
-      <div ref={scrollRef} className="overflow-x-auto overflow-y-auto max-h-[75vh] p-4 bg-slate-50/40">
+      <div
+        ref={scrollRef}
+        className={`overflow-x-auto overflow-y-auto p-3 md:p-4 bg-slate-50/40 ${
+          isFullscreen ? 'flex-1' : 'max-h-[75vh]'
+        }`}
+      >
         <div
           style={{
             width: `${totalWidth * zoom}px`,
