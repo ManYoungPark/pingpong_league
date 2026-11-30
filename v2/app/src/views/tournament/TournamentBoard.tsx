@@ -12,6 +12,7 @@ import {
   Upload,
   GitBranch,
   LayoutGrid,
+  List,
   Dices,
   BarChart3,
   Lock,
@@ -52,7 +53,7 @@ import {
   type RawEntry,
 } from '../../core/tournamentEngine';
 import { BracketRoundCards } from '../../components/tournament/BracketRoundCards';
-import { GroupLeagueCard } from '../../components/tournament/GroupLeagueCard';
+import { GroupLeagueCard, GroupLeagueCompactRow } from '../../components/tournament/GroupLeagueCard';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
@@ -98,6 +99,8 @@ export function TournamentBoard() {
   const [catFilter, setCatFilter] = useState<'singles_m' | 'singles_f' | 'team'>('singles_m');
   const [selectedDivId, setSelectedDivId] = useState<string>(defaultDiv.id);
   const [stageTab, setStageTab] = useState<'group' | 'bracket'>('group');
+  const [groupViewMode, setGroupViewMode] = useState<'compact' | 'cards'>('compact');
+  const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
   const [bracketViewMode, setBracketViewMode] = useState<'cards' | 'tree'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'tree' : 'cards'
   );
@@ -543,6 +546,7 @@ export function TournamentBoard() {
     setSelectedDivId(hit.divisionId);
     setStageTab('group');
     setHighlightedGroupNo(hit.groupNo);
+    setExpandedGroups((prev) => ({ ...prev, [hit.groupNo]: true }));
     setSearchQuery('');
     setTimeout(() => {
       document.getElementById(`group-card-${hit.groupNo}`)?.scrollIntoView({
@@ -911,6 +915,7 @@ export function TournamentBoard() {
                 setSelectedDivId(e.target.value);
                 setSelectedRoundIdx(0);
                 setHighlightedGroupNo(null);
+                setExpandedGroups({});
               }}
               className="flex-1 min-w-[240px] h-11 px-3 rounded-xl border-2 border-blue-200 bg-blue-50/40 text-sm md:text-base font-black text-slate-900 outline-none focus:border-blue-600"
             >
@@ -984,17 +989,87 @@ export function TournamentBoard() {
         {/* TAB A: 예선 조별리그 (3명 1조 → 상위 2명 본선 진출) */}
         {/* ================================================================= */}
         {stageTab === 'group' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {currentDiv.groups.map((group) => (
-              <GroupLeagueCard
-                key={group.groupNo}
-                group={group}
-                eventType={currentDiv.eventType}
-                scores={curGroupScores}
-                isHighlighted={highlightedGroupNo === group.groupNo}
-                onOpenScoreModal={requestScoreModal}
-              />
-            ))}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="text-xs font-bold text-slate-500">
+                총 <strong className="text-slate-900">{currentDiv.groups.length}개 조</strong> ·{' '}
+                {groupViewMode === 'compact'
+                  ? '각 조 행을 클릭하면 상세 경기 점수를 펼치거나 입력할 수 있습니다.'
+                  : '모든 조의 경기 스코어 카드를 펼쳐서 보고 있습니다.'}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {groupViewMode === 'compact' &&
+                  Object.values(expandedGroups).some(Boolean) && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandedGroups({})}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-600"
+                    >
+                      모두 접기
+                    </button>
+                  )}
+                <div className="inline-flex bg-white border border-slate-200 rounded-xl p-0.5 gap-0.5 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setGroupViewMode('compact')}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 transition ${
+                      groupViewMode === 'compact'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" /> 한줄 요약
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGroupViewMode('cards')}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 transition ${
+                      groupViewMode === 'cards'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" /> 카드 펼침
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {groupViewMode === 'compact' ? (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-200 overflow-hidden">
+                {currentDiv.groups.map((group) => (
+                  <GroupLeagueCompactRow
+                    key={group.groupNo}
+                    group={group}
+                    eventType={currentDiv.eventType}
+                    scores={curGroupScores}
+                    isHighlighted={highlightedGroupNo === group.groupNo}
+                    isExpanded={Boolean(expandedGroups[group.groupNo])}
+                    onToggleExpand={() =>
+                      setExpandedGroups((prev) => ({
+                        ...prev,
+                        [group.groupNo]: !prev[group.groupNo],
+                      }))
+                    }
+                    onOpenScoreModal={requestScoreModal}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {currentDiv.groups.map((group) => (
+                  <GroupLeagueCard
+                    key={group.groupNo}
+                    group={group}
+                    eventType={currentDiv.eventType}
+                    scores={curGroupScores}
+                    isHighlighted={highlightedGroupNo === group.groupNo}
+                    onOpenScoreModal={requestScoreModal}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1143,6 +1218,7 @@ export function TournamentBoard() {
           commitFullScores(nextGroup, bracketScoresByDiv);
           setStageTab('group');
           setHighlightedGroupNo(groupNo);
+          setExpandedGroups((prev) => ({ ...prev, [groupNo]: true }));
           setSyncFlashMsg(`📸 ${groupNo}조 AI 기록지 점수 실시간 반영 완료!`);
           setTimeout(() => setSyncFlashMsg(null), 2800);
           setTimeout(() => {

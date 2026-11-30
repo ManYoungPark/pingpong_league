@@ -1,6 +1,7 @@
 // v2/app/src/components/tournament/GroupLeagueCard.tsx
-// 예선 조별리그 1개 조 카드 (순위표 + 중앙 정렬 3열 경기 스코어 버튼) — 오픈대회·동호회 공용
+// 예선 조별리그 1개 조 카드 & 60조 대응 1줄 요약 아코디언 행 — 오픈대회·동호회 공용
 
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   computeGroupStandings,
   getGroupMatchPairs,
@@ -183,5 +184,232 @@ export function GroupLeagueCard({
         })}
       </div>
     </article>
+  );
+}
+
+interface GroupLeagueCompactRowProps {
+  group: RawGroup;
+  eventType: 'singles' | 'team';
+  scores: Record<string, GroupMatchScore>;
+  isHighlighted?: boolean;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+  qualifyTopN?: number;
+  onOpenScoreModal: (target: ScoreModalTarget) => void;
+}
+
+export function GroupLeagueCompactRow({
+  group,
+  eventType,
+  scores,
+  isHighlighted = false,
+  isExpanded,
+  onToggleExpand,
+  qualifyTopN = 2,
+  onOpenScoreModal,
+}: GroupLeagueCompactRowProps) {
+  const pairs = getGroupMatchPairs(group);
+  const { standings, completedCount, totalMatches, isComplete } = computeGroupStandings(
+    group,
+    scores,
+    qualifyTopN
+  );
+
+  return (
+    <div
+      id={`group-card-${group.groupNo}`}
+      className={`transition ${
+        isHighlighted
+          ? 'bg-blue-50/70 ring-2 ring-inset ring-blue-500'
+          : isExpanded
+          ? 'bg-slate-50/80'
+          : 'bg-white hover:bg-slate-50/70'
+      }`}
+    >
+      {/* 1줄 요약 헤더 (클릭 시 상세 점수 펼침/접힘) */}
+      <button
+        type="button"
+        onClick={onToggleExpand}
+        className="w-full px-3 py-2.5 flex items-center gap-2.5 text-left"
+      >
+        <span
+          className={`text-xs font-black px-2 py-0.5 rounded-md shrink-0 min-w-[44px] text-center ${
+            isComplete ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
+          }`}
+        >
+          {group.groupNo}조
+        </span>
+
+        {/* 1위 · 2위 · 3위 한 줄 가로 배치 */}
+        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {standings.map((st, idx) => {
+            const rankNum = st.rank ?? idx + 1;
+            const hasRank = st.rank !== null;
+            return (
+              <div
+                key={st.entry.id}
+                className={`inline-flex items-baseline gap-1 text-xs rounded-md px-1.5 py-0.5 ${
+                  st.qualified
+                    ? 'bg-blue-50 border border-blue-200/80'
+                    : isComplete
+                    ? 'opacity-65'
+                    : ''
+                }`}
+              >
+                <span
+                  className={`text-[10px] font-black px-1 py-0.2 rounded ${
+                    hasRank && rankNum === 1
+                      ? 'bg-amber-400 text-slate-950'
+                      : hasRank && rankNum === 2
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {hasRank ? `${rankNum}위` : `${idx + 1}.`}
+                </span>
+                <span className="font-black text-slate-900">{st.entry.name}</span>
+                {eventType === 'singles' && st.entry.club && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    ({st.entry.club})
+                  </span>
+                )}
+                {st.played > 0 && (
+                  <span className="text-[10px] font-extrabold text-slate-500">
+                    {st.wins}승{st.losses}패
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 우측 진행률 + 펼침 화살표 */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
+              isComplete
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            {isComplete ? '완료' : `${completedCount}/${totalMatches}`}
+          </span>
+          {isExpanded ? (
+            <ChevronUp className="w-4 h-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400" />
+          )}
+        </div>
+      </button>
+
+      {/* 클릭 시 펼쳐지는 상세 경기 점수 & 순위 영역 */}
+      {isExpanded && (
+        <div className="px-3 pb-3 pt-1 border-t border-dashed border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-slate-50/70">
+          {/* 왼쪽: 상세 순위표 (부수·동호회/로스터·득실) */}
+          <div className="space-y-1">
+            <div className="text-[11px] font-black text-slate-500 px-1">조별 상세 순위</div>
+            {standings.map((st) => (
+              <div
+                key={st.entry.id}
+                className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                  st.qualified
+                    ? 'bg-blue-50/80 border-blue-200'
+                    : 'bg-white border-slate-200'
+                }`}
+              >
+                <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+                  {st.rank !== null && (
+                    <span
+                      className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
+                        st.rank === 1
+                          ? 'bg-amber-400 text-slate-950'
+                          : st.rank === 2
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {st.rank}위
+                    </span>
+                  )}
+                  <span className="font-black text-slate-900">{st.entry.name}</span>
+                  {st.entry.grade && (
+                    <span className="text-[11px] font-bold text-blue-600">{st.entry.grade}</span>
+                  )}
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {eventType === 'singles'
+                      ? st.entry.club
+                      : st.entry.roster?.length
+                      ? st.entry.roster.map((r) => `${r.name}${r.grade ? `(${r.grade})` : ''}`).join('·')
+                      : st.entry.club}
+                  </span>
+                </div>
+                <div className="text-right shrink-0 font-bold text-[11px] text-slate-700">
+                  {st.played > 0 ? (
+                    <>
+                      <span className="font-black">{st.wins}승 {st.losses}패</span>{' '}
+                      <span className="text-slate-400">
+                        (득실 {st.setDiff >= 0 ? '+' : ''}{st.setDiff})
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-slate-400">대기</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 오른쪽: 경기별 상세 스코어 & 점수 입력 */}
+          <div className="space-y-1">
+            <div className="text-[11px] font-black text-slate-500 px-1">경기별 스코어 (클릭하여 입력/수정)</div>
+            {pairs.map((p, idx) => {
+              const sc = scores[p.matchKey];
+              return (
+                <button
+                  key={p.matchKey}
+                  type="button"
+                  onClick={() =>
+                    onOpenScoreModal({
+                      kind: 'group',
+                      key: p.matchKey,
+                      title: `${group.groupNo}조 ${idx + 1}경기 결과 입력`,
+                      p1Label: p.e1.name,
+                      p2Label: p.e2.name,
+                    })
+                  }
+                  className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-bold grid grid-cols-[1fr_auto_1fr] items-center gap-2 transition ${
+                    sc
+                      ? 'bg-white border-emerald-200 hover:border-emerald-400'
+                      : 'bg-white border-slate-200 hover:border-blue-400 hover:bg-blue-50/40'
+                  }`}
+                >
+                  <span
+                    className={`truncate text-left ${
+                      sc && sc.s1 > sc.s2 ? 'text-blue-700 font-black' : 'text-slate-700'
+                    }`}
+                  >
+                    {p.e1.name}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-black text-center min-w-[54px] shrink-0 ${
+                      sc ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {sc ? `${sc.s1} : ${sc.s2}` : '점수 입력'}
+                  </span>
+                  <span
+                    className={`truncate text-right ${
+                      sc && sc.s2 > sc.s1 ? 'text-blue-700 font-black' : 'text-slate-700'
+                    }`}
+                  >
+                    {p.e2.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
