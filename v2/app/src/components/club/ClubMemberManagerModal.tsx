@@ -71,7 +71,7 @@ export function ClubMemberManagerModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[86vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[86vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 헤더 */}
@@ -190,32 +190,28 @@ export function ClubMemberManagerModal({
                 : '쉬는(출장/휴면) 회원이 없습니다.'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {filtered.map((m) => (
                 <div
                   key={m.id}
-                  className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${
+                  className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                     m.active
                       ? 'bg-white border-slate-200 shadow-2xs'
                       : 'bg-slate-50 border-dashed border-slate-300'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
                     <span
-                      className={`text-xs font-black truncate ${
-                        m.active ? 'text-slate-900' : 'text-slate-500 line-through'
+                      className={`text-sm font-black truncate ${
+                        m.active ? 'text-slate-900' : 'text-slate-600 line-through'
                       }`}
+                      title={m.name}
                     >
                       {m.name}
                     </span>
-                    {!m.active && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 shrink-0">
-                        휴면
-                      </span>
-                    )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {isOfficer ? (
                       <>
                         <select
