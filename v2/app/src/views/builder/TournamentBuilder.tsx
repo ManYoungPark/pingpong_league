@@ -14,6 +14,9 @@ import {
   Settings2,
   Shuffle,
   Printer,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
 } from 'lucide-react';
 import {
   autoAssignGroups,
@@ -58,6 +61,18 @@ export function TournamentBuilder() {
 
   // Step 3: 조편성 미리보기 선택 종목
   const [previewDivId, setPreviewDivId] = useState<string>(initialPreset.divisions[0].id);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
+  const moveDivision = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= draft.divisions.length || fromIdx === toIdx) return;
+    setDraft((prev) => {
+      const next = [...prev.divisions];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, divisions: next };
+    });
+  };
 
   const applyPreset = (key: 'specialty' | 'upper_lower' | 'standard') => {
     const p = TOURNAMENT_PRESETS[key];
@@ -325,11 +340,39 @@ export function TournamentBuilder() {
                 {draft.divisions.map((div, idx) => (
                   <div
                     key={div.id}
-                    className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
+                    draggable
+                    onDragStart={() => setDragIdx(idx)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverIdx !== idx) setDragOverIdx(idx);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverIdx === idx) setDragOverIdx(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragIdx !== null && dragIdx !== idx) {
+                        moveDivision(dragIdx, idx);
+                      }
+                      setDragIdx(null);
+                      setDragOverIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragIdx(null);
+                      setDragOverIdx(null);
+                    }}
+                    className={`p-3.5 rounded-xl border-2 transition grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end ${
+                      dragOverIdx === idx && dragIdx !== idx
+                        ? 'border-blue-500 bg-blue-50/70'
+                        : dragIdx === idx
+                        ? 'border-dashed border-slate-400 bg-slate-100 opacity-60'
+                        : 'border-slate-200 bg-slate-50/70'
+                    }`}
                   >
                     <div className="md:col-span-2">
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                        #{idx + 1} 종목 유형
+                      <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500 mb-1 cursor-grab active:cursor-grabbing">
+                        <GripVertical className="w-3.5 h-3.5 text-slate-400" />
+                        <span>#{idx + 1} 종목 유형</span>
                       </label>
                       <select
                         value={div.eventType}
@@ -427,14 +470,33 @@ export function TournamentBuilder() {
                       />
                     </div>
 
-                    <div className="md:col-span-1 flex justify-end">
+                    <div className="md:col-span-1 flex justify-end gap-1">
                       <button
+                        type="button"
+                        onClick={() => moveDivision(idx, idx - 1)}
+                        disabled={idx === 0}
+                        className="h-9 w-7 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center"
+                        title="위로 이동"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveDivision(idx, idx + 1)}
+                        disabled={idx === draft.divisions.length - 1}
+                        className="h-9 w-7 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center"
+                        title="아래로 이동"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => removeDivision(div.id)}
                         disabled={draft.divisions.length <= 1}
-                        className="h-9 w-9 rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 disabled:opacity-30 flex items-center justify-center"
+                        className="h-9 w-8 rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 disabled:opacity-30 flex items-center justify-center"
                         title="종목 삭제"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
