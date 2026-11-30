@@ -1,7 +1,7 @@
 // v2/app/src/components/club/ClubRoundRobinMatrix.tsx
 // 동호회 리그전 전용 N×N 풀리그 크로스 테이블 (4~7명 1조에 최적화 · 기존 index.html 테이블 방식 + 동률 판정 계승)
 
-import { Info, UserPlus } from 'lucide-react';
+import { Info, UserPlus, Wrench, Check, ArrowLeftRight, Lock } from 'lucide-react';
 import {
   computeGroupStandings,
   type GroupMatchScore,
@@ -17,6 +17,9 @@ interface ClubRoundRobinMatrixProps {
   scores: Record<string, GroupMatchScore>;
   manualRanks?: Record<string, number>;
   canEditRoster?: boolean;
+  isEditingRoster?: boolean;
+  onToggleEditRoster?: (groupNo: number) => void;
+  onBlockedScoreClick?: (groupNo: number) => void;
   onOpenScoreModal: (target: ScoreModalTarget) => void;
   onOpenTieBreak?: (target: TieBreakModalTarget) => void;
   onClickPlayer?: (groupNo: number, entry: RawEntry) => void;
@@ -34,6 +37,9 @@ export function ClubRoundRobinMatrix({
   scores,
   manualRanks,
   canEditRoster = false,
+  isEditingRoster = false,
+  onToggleEditRoster,
+  onBlockedScoreClick,
   onOpenScoreModal,
   onOpenTieBreak,
   onClickPlayer,
@@ -45,11 +51,14 @@ export function ClubRoundRobinMatrix({
     computeGroupStandings(group, scores, upperCut, manualRanks);
 
   const standingById = new Map(standings.map((s) => [s.entry.id, s]));
+  const editActive = Boolean(canEditRoster && isEditingRoster);
 
   return (
     <div
       className={`bg-white rounded-2xl border-2 shadow-sm overflow-hidden transition ${
-        hasUnresolvedTie
+        editActive
+          ? 'border-dashed border-amber-500 ring-4 ring-amber-200/70'
+          : hasUnresolvedTie
           ? 'border-amber-400'
           : isComplete
           ? 'border-emerald-300'
@@ -57,32 +66,74 @@ export function ClubRoundRobinMatrix({
       }`}
     >
       {/* 조 헤더 */}
-      <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+      <div
+        className={`px-3.5 py-2 border-b flex flex-wrap items-center justify-between gap-2 ${
+          editActive
+            ? 'bg-amber-50 border-amber-300'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
         <div className="flex items-center gap-2">
           <span
             className={`text-xs font-black px-2.5 py-0.5 rounded-lg ${
-              isComplete ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
+              editActive
+                ? 'bg-amber-500 text-slate-950'
+                : isComplete
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-900 text-white'
             }`}
           >
             {group.groupNo}조
           </span>
           <span className="text-xs font-bold text-slate-500">{n}명 풀리그</span>
-          {hasUnresolvedTie && (
-            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
-              ⚠ 동률 확정 필요
+          {editActive ? (
+            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 animate-pulse">
+              🛠️ 수정 중
             </span>
+          ) : (
+            hasUnresolvedTie && (
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                ⚠ 동률 확정 필요
+              </span>
+            )
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
-          {canEditRoster && onAddPlayerToGroup && (
+          {canEditRoster && editActive && onAddPlayerToGroup && (
             <button
               type="button"
               onClick={() => onAddPlayerToGroup(group.groupNo)}
-              className="h-6 px-2 rounded-md bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black inline-flex items-center gap-1 transition"
+              className="h-7 px-2.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 text-[11px] font-black inline-flex items-center gap-1 transition"
               title={`${group.groupNo}조에 대기 회원 또는 게스트 추가`}
             >
-              <UserPlus className="w-3 h-3" /> 추가
+              <UserPlus className="w-3.5 h-3.5" /> 추가
+            </button>
+          )}
+          {canEditRoster && onToggleEditRoster && (
+            <button
+              type="button"
+              onClick={() => onToggleEditRoster(group.groupNo)}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-black inline-flex items-center gap-1 transition shadow-2xs ${
+                editActive
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-white hover:bg-amber-50 text-slate-700 border border-slate-300 hover:border-amber-400'
+              }`}
+              title={
+                editActive
+                  ? '조편성 수정을 마치고 점수 입력을 다시 허용합니다'
+                  : '이 조의 선수를 다른 조로 이동하거나 추가/제외합니다'
+              }
+            >
+              {editActive ? (
+                <>
+                  <Check className="w-3.5 h-3.5" /> 조편성 완료
+                </>
+              ) : (
+                <>
+                  <Wrench className="w-3 h-3" /> 조편성 수정
+                </>
+              )}
             </button>
           )}
           <span
@@ -96,6 +147,19 @@ export function ClubRoundRobinMatrix({
           </span>
         </div>
       </div>
+
+      {/* 조편성 수정 중 시각 안내 배너 */}
+      {editActive && (
+        <div className="px-3.5 py-1.5 bg-amber-100/90 border-b border-amber-300 text-[11px] font-black text-amber-950 flex flex-wrap items-center justify-between gap-1.5">
+          <span className="inline-flex items-center gap-1.5">
+            <ArrowLeftRight className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            선수 이름을 클릭해 다른 조로 이동하거나 대기 명단으로 뺄 수 있습니다.
+          </span>
+          <span className="inline-flex items-center gap-1 text-rose-700">
+            <Lock className="w-3 h-3" /> 점수 입력 잠금 (완료 버튼을 눌러주세요)
+          </span>
+        </div>
+      )}
 
       {/* N×N 크로스 매트릭스 테이블 (자기 세트 점수만 깔끔하게 표시!) */}
       <div className="overflow-x-auto">
@@ -133,16 +197,21 @@ export function ClubRoundRobinMatrix({
 
               return (
                 <tr key={`row-${rowEntry.id}`} className="hover:bg-slate-50/50">
-                  {/* 좌측 고정 선수명 셀 (임원 모드 시 클릭하여 조 이동 / 대기 명단 제외) */}
-                  <td className="py-2 px-2 sm:px-2.5 border-r border-slate-200 sticky left-0 bg-white z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
-                    {canEditRoster && onClickPlayer ? (
+                  {/* 좌측 고정 선수명 셀 (조편성 수정 모드일 때만 이동 버튼 활성화!) */}
+                  <td
+                    className={`py-2 px-2 sm:px-2.5 border-r border-slate-200 sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] ${
+                      editActive ? 'bg-amber-50/70' : 'bg-white'
+                    }`}
+                  >
+                    {editActive && onClickPlayer ? (
                       <button
                         type="button"
                         onClick={() => onClickPlayer(group.groupNo, rowEntry)}
-                        className="flex items-baseline gap-1 text-left group hover:text-indigo-700 transition cursor-pointer"
+                        className="w-full px-1.5 py-1 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 flex items-center gap-1 text-left transition cursor-pointer shadow-2xs"
                         title="클릭하여 다른 조로 이동 또는 대기 명단으로 빼기"
                       >
-                        <span className="font-black text-slate-900 group-hover:text-indigo-700 group-hover:underline whitespace-nowrap">
+                        <ArrowLeftRight className="w-3 h-3 text-amber-600 shrink-0" />
+                        <span className="font-black text-slate-900 whitespace-nowrap">
                           {rowEntry.name}
                         </span>
                         {rowEntry.grade && (
@@ -193,23 +262,33 @@ export function ClubRoundRobinMatrix({
                       >
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (editActive) {
+                              onBlockedScoreClick?.(group.groupNo);
+                              return;
+                            }
                             onOpenScoreModal({
                               kind: 'group',
                               key: matchKey,
                               title: `${group.groupNo}조 예선 경기 결과 입력`,
                               p1Label: group.entries[i1].name,
                               p2Label: group.entries[i2].name,
-                            })
-                          }
+                            });
+                          }}
                           className={`w-full h-8 rounded-md text-sm font-black transition flex items-center justify-center ${
-                            sc
+                            editActive
+                              ? 'bg-slate-100/80 text-slate-400 border border-dashed border-slate-300 opacity-50 cursor-not-allowed'
+                              : sc
                               ? iWon
                                 ? 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100'
                                 : 'bg-slate-50 text-slate-500 border border-slate-200 hover:bg-slate-100'
                               : 'bg-white text-slate-300 border border-dashed border-slate-200 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50/40'
                           }`}
-                          title={`${rowEntry.name} vs ${colEntry.name} (${sc ? `${myScore}:${opScore}` : '점수 입력'})`}
+                          title={
+                            editActive
+                              ? '조편성 수정 중에는 점수를 입력할 수 없습니다. [조편성 완료] 버튼을 눌러주세요.'
+                              : `${rowEntry.name} vs ${colEntry.name} (${sc ? `${myScore}:${opScore}` : '점수 입력'})`
+                          }
                         >
                           {sc ? myScore : '+'}
                         </button>

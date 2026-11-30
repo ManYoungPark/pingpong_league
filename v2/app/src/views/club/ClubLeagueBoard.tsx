@@ -208,6 +208,8 @@ export function ClubLeagueBoard() {
   const [addPlayerGroupNo, setAddPlayerGroupNo] = useState<number | null>(null);
   const [quickGuestName, setQuickGuestName] = useState('');
   const [quickGuestGrade, setQuickGuestGrade] = useState('5부');
+  // 조별 조편성 수정 모드 상태 (해당 조만 점수 입력 잠금 + 선수 이동/추가 활성)
+  const [editingGroupNos, setEditingGroupNos] = useState<Set<number>>(() => new Set());
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
@@ -694,6 +696,7 @@ export function ClubLeagueBoard() {
 
   const logoutOfficer = () => {
     setOfficerRole(null);
+    setEditingGroupNos(new Set());
     try {
       localStorage.removeItem(CLUB_OFFICER_KEY);
     } catch {
@@ -799,6 +802,7 @@ export function ClubLeagueBoard() {
     setUpperBracketScores({});
     setLowerBracketScores({});
     setManualRanksByGroup({});
+    setEditingGroupNos(new Set());
     setExpandedGroups({});
     setMainTab('group');
 
@@ -855,8 +859,34 @@ export function ClubLeagueBoard() {
     setHwatuSession({ modeLabel, groups: nextGroups, queue });
   };
 
+  // 조별 조편성 수정 모드 토글
+  const toggleEditGroupRoster = (groupNo: number) => {
+    if (!isOfficer) {
+      setPinModalOpen(true);
+      return;
+    }
+    setEditingGroupNos((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupNo)) {
+        next.delete(groupNo);
+        flash(`✅ ${groupNo}조 조편성 완료! 이제 점수를 입력할 수 있습니다.`);
+      } else {
+        next.add(groupNo);
+        flash(`🛠️ ${groupNo}조 조편성 수정 모드 — 선수 이름을 클릭해 이동하거나 추가할 수 있습니다.`);
+      }
+      return next;
+    });
+  };
+
   // 스코어 입력/삭제
   const requestScore = (target: ScoreModalTarget) => {
+    if (target.kind === 'group') {
+      const gNo = Number(target.key.split(':')[0]);
+      if (editingGroupNos.has(gNo)) {
+        flash(`🔒 ${gNo}조 조편성 수정 중입니다. 먼저 [✅ 조편성 완료] 버튼을 눌러주세요!`);
+        return;
+      }
+    }
     if (!isOfficer) {
       pendingModalRef.current = target;
       setPinInput('');
@@ -1463,6 +1493,11 @@ export function ClubLeagueBoard() {
                     scores={groupScores}
                     manualRanks={manualRanksByGroup[group.groupNo]}
                     canEditRoster={isOfficer}
+                    isEditingRoster={editingGroupNos.has(group.groupNo)}
+                    onToggleEditRoster={toggleEditGroupRoster}
+                    onBlockedScoreClick={(gNo) =>
+                      flash(`🔒 ${gNo}조 조편성 수정 중입니다. 먼저 [✅ 조편성 완료] 버튼을 눌러주세요!`)
+                    }
                     onOpenScoreModal={requestScore}
                     onOpenTieBreak={setTieBreakModal}
                     onClickPlayer={(fromGroupNo, entry) =>
