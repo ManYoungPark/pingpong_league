@@ -1,7 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Trophy, ClipboardList, Zap, RotateCcw, Tv, ShieldCheck, X } from 'lucide-react';
+import {
+  Search,
+  Trophy,
+  ClipboardList,
+  Zap,
+  RotateCcw,
+  Tv,
+  ShieldCheck,
+  X,
+  Upload,
+  GitBranch,
+  LayoutGrid,
+} from 'lucide-react';
 import rawDataset from '../../core/daejeon8thData.json';
+import { parseTournamentExcel } from '../../core/excelParser';
 import {
   buildMainBracket,
   computeGroupStandings,
@@ -11,8 +24,9 @@ import {
   type RawDivision,
   type RawEntry,
 } from '../../core/tournamentEngine';
+import { BracketTreeView } from './BracketTreeView';
 
-const DATASET = rawDataset as DaejeonTournamentDataset;
+const DEFAULT_DATASET = rawDataset as DaejeonTournamentDataset;
 
 interface SearchHit {
   divisionId: string;
@@ -32,13 +46,21 @@ const SCORE_OPTIONS: { label: string; s1: number; s2: number }[] = [
 ];
 
 export function TournamentBoard() {
+  const [dataset, setDataset] = useState<DaejeonTournamentDataset>(DEFAULT_DATASET);
+  const [isUploadedData, setIsUploadedData] = useState<boolean>(false);
+  const [uploadNotice, setUploadNotice] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   // 기본 선택: 개인단식 남자 3~4부 (48명 · 16조 — 대덕밸리클럽 박만영·박병재 포함!)
   const defaultDiv =
-    DATASET.divisions.find((d) => d.title.includes('남자 3~4부')) || DATASET.divisions[0];
+    dataset.divisions.find((d) => d.title.includes('남자 3~4부')) || dataset.divisions[0];
 
   const [catFilter, setCatFilter] = useState<'singles_m' | 'singles_f' | 'team'>('singles_m');
   const [selectedDivId, setSelectedDivId] = useState<string>(defaultDiv.id);
   const [stageTab, setStageTab] = useState<'group' | 'bracket'>('group');
+  const [bracketViewMode, setBracketViewMode] = useState<'cards' | 'tree'>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'tree' : 'cards'
+  );
   const [selectedRoundIdx, setSelectedRoundIdx] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [highlightedGroupNo, setHighlightedGroupNo] = useState<number | null>(null);
@@ -60,27 +82,102 @@ export function TournamentBoard() {
     p2Label: string;
   } | null>(null);
 
+  const stats = useMemo(() => {
+    let singlesPlayers = 0;
+    let teamsCount = 0;
+    let mCount = 0;
+    let fCount = 0;
+    let tCount = 0;
+    for (const d of dataset.divisions) {
+      const n = d.groups.reduce((acc, g) => acc + g.entries.length, 0);
+      if (d.eventType === 'team') {
+        teamsCount += n;
+        tCount++;
+      } else {
+        singlesPlayers += n;
+        if (d.gender === '여') fCount++;
+        else mCount++;
+      }
+    }
+    return { singlesPlayers, teamsCount, mCount, fCount, tCount };
+  }, [dataset]);
+
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseTournamentExcel(buf, file.name);
+      setDataset(parsed);
+      setIsUploadedData(true);
+      setGroupScoresByDiv({});
+      setBracketScoresByDiv({});
+      setHighlightedGroupNo(null);
+      setSelectedRoundIdx(0);
+      setStageTab('group');
+
+      const firstDiv = parsed.divisions[0];
+      if (firstDiv) {
+        if (firstDiv.eventType === 'team') setCatFilter('team');
+        else if (firstDiv.gender === '여') setCatFilter('singles_f');
+        else setCatFilter('singles_m');
+        setSelectedDivId(firstDiv.id);
+      }
+
+      const totalEntries = parsed.divisions.reduce(
+        (s, d) => s + d.groups.reduce((gs, g) => gs + g.entries.length, 0),
+        0
+      );
+      setUploadNotice({
+        type: 'ok',
+        msg: `"${file.name}" 불러오기 완료 (${parsed.divisions.length}개 종목 · ${totalEntries.toLocaleString()}명/팀)`,
+      });
+    } catch (err) {
+      setUploadNotice({
+        type: 'err',
+        msg: err instanceof Error ? err.message : '엑셀 파일 파싱 중 오류가 발생했습니다.',
+      });
+    }
+  };
+
+  const restoreDefaultDataset = () => {
+    setDataset(DEFAULT_DATASET);
+    setIsUploadedData(false);
+    setUploadNotice(null);
+    setGroupScoresByDiv({});
+    setBracketScoresByDiv({});
+    setHighlightedGroupNo(null);
+    setSelectedRoundIdx(0);
+    setStageTab('group');
+    setCatFilter('singles_m');
+    const def =
+      DEFAULT_DATASET.divisions.find((d) => d.title.includes('남자 3~4부')) ||
+      DEFAULT_DATASET.divisions[0];
+    setSelectedDivId(def.id);
+  };
+
   const divisionsInCat = useMemo(() => {
-    return DATASET.divisions.filter((d) => {
+    return dataset.divisions.filter((d) => {
       if (catFilter === 'singles_m') return d.eventType === 'singles' && d.gender === '남';
       if (catFilter === 'singles_f') return d.eventType === 'singles' && d.gender === '여';
       return d.eventType === 'team';
     });
-  }, [catFilter]);
+  }, [dataset, catFilter]);
 
   const currentDiv: RawDivision = useMemo(() => {
-    return DATASET.divisions.find((d) => d.id === selectedDivId) || DATASET.divisions[0];
-  }, [selectedDivId]);
+    return dataset.divisions.find((d) => d.id === selectedDivId) || dataset.divisions[0];
+  }, [dataset, selectedDivId]);
 
   const curGroupScores = groupScoresByDiv[currentDiv.id] || {};
   const curBracketScores = bracketScoresByDiv[currentDiv.id] || {};
 
-  // 전체 22개 부문 (단식 1,117명 + 단체전 193팀) 초고속 통합 검색
+  // 전체 부문 초고속 통합 검색
   const searchHits = useMemo<SearchHit[]>(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
     const hits: SearchHit[] = [];
-    for (const d of DATASET.divisions) {
+    for (const d of dataset.divisions) {
       for (const g of d.groups) {
         for (const e of g.entries) {
           const rosterText = (e.roster || []).map((r) => r.name).join(' ').toLowerCase();
@@ -102,7 +199,7 @@ export function TournamentBoard() {
       }
     }
     return hits;
-  }, [searchQuery]);
+  }, [dataset, searchQuery]);
 
   // 현재 부문 예선 진행 현황
   const groupProgress = useMemo(() => {
@@ -123,7 +220,7 @@ export function TournamentBoard() {
 
   const handleCategoryChange = (cat: 'singles_m' | 'singles_f' | 'team') => {
     setCatFilter(cat);
-    const first = DATASET.divisions.find((d) => {
+    const first = dataset.divisions.find((d) => {
       if (cat === 'singles_m') return d.eventType === 'singles' && d.gender === '남';
       if (cat === 'singles_f') return d.eventType === 'singles' && d.gender === '여';
       return d.eventType === 'team';
@@ -136,7 +233,7 @@ export function TournamentBoard() {
   };
 
   const jumpToSearchHit = (hit: SearchHit) => {
-    const targetDiv = DATASET.divisions.find((d) => d.id === hit.divisionId);
+    const targetDiv = dataset.divisions.find((d) => d.id === hit.divisionId);
     if (targetDiv) {
       if (targetDiv.eventType === 'team') setCatFilter('team');
       else if (targetDiv.gender === '여') setCatFilter('singles_f');
@@ -210,18 +307,41 @@ export function TournamentBoard() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base md:text-lg font-black text-slate-900">
-                  🏓 {DATASET.tournamentTitle}
+                  🏓 {dataset.tournamentTitle}
                 </span>
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
-                  ● LIVE 실데이터
+                  {isUploadedData ? '📂 엑셀 업로드' : '● LIVE 실데이터'}
                 </span>
               </div>
               <div className="text-xs font-semibold text-slate-500">
-                단식 1,117명 · 단체전 193팀 · 22개 종목 (예선 3명 1조 → 상위 2명 본선 진출)
+                단식 {stats.singlesPlayers.toLocaleString()}명 · 단체전 {stats.teamsCount.toLocaleString()}팀 ·{' '}
+                {dataset.divisions.length}개 종목 (예선 3명 1조 → 상위 2명 본선 진출)
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={handleExcelUpload}
+                className="hidden"
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
+                title="다른 대회의 엑셀 대진표(.xlsx)를 브라우저에서 바로 불러옵니다"
+              >
+                <Upload className="w-3.5 h-3.5" /> 엑셀 업로드
+              </button>
+              {isUploadedData && (
+                <button
+                  onClick={restoreDefaultDataset}
+                  className="inline-flex items-center gap-1 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-2.5 py-2 rounded-lg transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> 기본 대회
+                </button>
+              )}
               <Link
                 to="/tv/yuseong-15"
                 className="inline-flex items-center gap-1 bg-slate-900 text-white text-xs font-bold px-3 py-2 rounded-lg"
@@ -236,6 +356,21 @@ export function TournamentBoard() {
               </Link>
             </div>
           </div>
+
+          {uploadNotice && (
+            <div
+              className={`mb-2.5 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 ${
+                uploadNotice.type === 'ok'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+              }`}
+            >
+              <span>{uploadNotice.msg}</span>
+              <button onClick={() => setUploadNotice(null)} className="opacity-70 hover:opacity-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Global Instant Search across 1,117 players + 193 teams */}
           <div className="relative">
@@ -300,9 +435,9 @@ export function TournamentBoard() {
           <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
             {(
               [
-                ['singles_m', '🏓 남자 단식 (8)'],
-                ['singles_f', '🏓 여자 단식 (5)'],
-                ['team', '🛡️ 단체전 (9)'],
+                ['singles_m', `🏓 남자 단식 (${stats.mCount})`],
+                ['singles_f', `🏓 여자 단식 (${stats.fCount})`],
+                ['team', `🛡️ 단체전 (${stats.tCount})`],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -556,19 +691,62 @@ export function TournamentBoard() {
               </div>
             )}
 
-            <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs md:text-sm font-bold text-blue-900 flex flex-wrap justify-between gap-2">
-              <span>
-                🏆 본선 <strong>{mainBracket.bracketSize}강</strong> (예선 {currentDiv.groups.length}개조 상위 2
-                {currentDiv.eventType === 'team' ? '팀' : '명'} = {currentDiv.groups.length * 2}
-                {currentDiv.eventType === 'team' ? '팀' : '명'} 진출 · 같은 조 결승 전 재대결 회피)
-              </span>
-              {groupProgress.completedGroups < groupProgress.totalGroups && (
-                <span className="text-blue-700">
-                  ※ 예선 탭에서 점수 입력(또는 ⚡ 자동 채우기) 시 진출자가 자동 배치됩니다
+            <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs md:text-sm font-bold text-blue-900 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span>
+                  🏆 본선 <strong>{mainBracket.bracketSize}강</strong> (예선 {currentDiv.groups.length}개조 상위 2
+                  {currentDiv.eventType === 'team' ? '팀' : '명'} = {currentDiv.groups.length * 2}
+                  {currentDiv.eventType === 'team' ? '팀' : '명'} 진출 · 같은 조 결승 전 재대결 회피)
                 </span>
-              )}
+                {groupProgress.completedGroups < groupProgress.totalGroups && (
+                  <div className="text-xs text-blue-700 mt-0.5">
+                    ※ 예선 탭에서 점수 입력(또는 ⚡ 자동 채우기) 시 진출자가 자동 배치됩니다
+                  </div>
+                )}
+              </div>
+
+              {/* PC 트리 대진표 / 모바일 라운드 카드 전환 스위치 */}
+              <div className="inline-flex bg-white/90 border border-blue-200 rounded-xl p-1 gap-1 shrink-0">
+                <button
+                  onClick={() => setBracketViewMode('tree')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 transition ${
+                    bracketViewMode === 'tree'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <GitBranch className="w-3.5 h-3.5" /> 트리 대진표
+                </button>
+                <button
+                  onClick={() => setBracketViewMode('cards')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1 transition ${
+                    bracketViewMode === 'cards'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> 라운드 카드
+                </button>
+              </div>
             </div>
 
+            {bracketViewMode === 'tree' ? (
+              <BracketTreeView
+                rounds={mainBracket.rounds}
+                champion={mainBracket.champion}
+                eventType={currentDiv.eventType}
+                onSelectMatch={(m) =>
+                  setScoreModal({
+                    kind: 'bracket',
+                    key: m.matchId,
+                    title: `본선 ${m.roundName} ${m.matchNo}경기 결과 입력`,
+                    p1Label: m.slot1.entry!.name,
+                    p2Label: m.slot2.entry!.name,
+                  })
+                }
+              />
+            ) : (
+              <>
             {/* 라운드 탭 스위처 (128강 / 64강 / 32강 / 16강 / 8강 / 4강 / 결승) */}
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {mainBracket.rounds.map((r, idx) => (
@@ -683,6 +861,8 @@ export function TournamentBoard() {
                   );
                 })}
               </div>
+            )}
+              </>
             )}
           </div>
         )}
