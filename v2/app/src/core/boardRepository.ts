@@ -6,6 +6,7 @@
 
 import { sbV2 } from './supabase';
 import type { DaejeonTournamentDataset, GroupMatchScore } from './tournamentEngine';
+import { computeBoardAnalytics } from './engine/analyticsEngine';
 
 export interface SavedBoardSummary {
   id: string;
@@ -309,5 +310,181 @@ export async function deleteSavedBoardFromDb(slug: string): Promise<boolean> {
     return !error;
   } catch {
     return false;
+  }
+}
+
+/**
+ * 대회/리그 마감 & 통계 전처리 정산 (board_placements + player_board_stats + head_to_head_logs)
+ * - 오픈대회 & 동호회 리그 공용! 1클릭으로 DB 요약 테이블에 영구 집계
+ */
+export async function finalizeBoardAnalyticsToDb(params: {
+  slug: string;
+  dataset: DaejeonTournamentDataset;
+  groupScoresByDiv: Record<string, Record<string, GroupMatchScore>>;
+  bracketScoresByDiv: Record<string, Record<string, GroupMatchScore>>;
+  markFinished?: boolean;
+  tournamentType?: 'club_league' | 'open_tournament';
+}): Promise<{
+  ok: boolean;
+  placementsCount: number;
+  playersCount: number;
+  matchesCount: number;
+  error?: string;
+}> {
+  const {
+    slug,
+    dataset,
+    groupScoresByDiv,
+    bracketScoresByDiv,
+    markFinished = true,
+    tournamentType = 'open_tournament',
+  } = params;
+
+  const matchDate = dataset.matchDate && /^\d{4}-\d{2}-\d{2}$/.test(dataset.matchDate)
+    ? dataset.matchDate
+    : new Date().toISOString().slice(0, 10);
+
+  // 1. 먼저 원본 live_boards & live_match_scores 보장
+  const savedBoard = await saveBoardToDb({
+    slug,
+    dataset,
+    matchDate,
+    location: dataset.location,
+    tournamentType,
+  });
+  if (!savedBoard.ok) {
+    return {
+      ok: false,
+      placementsCount: 0,
+      playersCount: 0,
+      matchesCount: 0,
+      error: savedBoard.error,
+    };
+  }
+  await upsertBulkScoresToDb(slug, groupScoresByDiv, bracketScoresByDiv);
+
+  // 2. 순수 분석 엔진으로 입상·개인전적·상대전적 계산
+  const analytics = computeBoardAnalytics(dataset, groupScoresByDiv, bracketScoresByDiv);
+
+  const placementRows: Array<Record<string, unknown>> = [];
+  for (const row of analytics.podiumByDiv) {
+    const pushEntry = (
+      entry: { id: string; name: string; club: string; grade: string },
+      placement: string,
+      medalPoints: number
+    ) => {
+      placementRows.push({
+        board_slug: slug,
+        div_id: row.divId,
+        entry_id: entry.id,
+        div_title: row.divTitle,
+        event_type: row.eventType,
+        entry_name: entry.name,
+        club_name: entry.club || '무소속',
+        grade: entry.grade || '',
+        placement,
+        medal_points: medalPoints,
+        match_date: matchDate,
+        board_title: dataset.tournamentTitle,
+        tournament_type: tournamentType,
+      });
+    };
+
+    row.champions.forEach((e) => pushEntry(e, row.isCoChampion ? '공동우승' : '우승', 4));
+    if (row.runnerUp) pushEntry(row.runnerUp, '준우승', 3);
+    row.thirds.forEach((e) => pushEntry(e, '공동 3등', 2));
+    row.quarters.forEach((e) => pushEntry(e, '8강', 1));
+  }
+
+  const playerRows = analytics.playerStats
+    .filter((p) => p.played > 0 || p.bestPlacement)
+    .map((p) => ({
+      board_slug: slug,
+      div_id: p.divIds[0] || 'all',
+      player_key: p.key,
+      player_name: p.name,
+      club_name: p.club,
+      grade: p.grade,
+      played: p.played,
+      wins: p.wins,
+      losses: p.losses,
+      sets_won: p.setsWon,
+      sets_lost: p.setsLost,
+      best_placement: p.bestPlacement,
+      match_date: matchDate,
+      tournament_type: tournamentType,
+    }));
+
+  const h2hRows = analytics.h2hLogs.map((m) => ({
+    board_slug: slug,
+    div_id: m.divId,
+    kind: m.kind,
+    match_key: m.matchKey,
+    round_label: m.roundLabel,
+    p1_name: m.p1Name,
+    p1_club: m.p1Club,
+    p2_name: m.p2Name,
+    p2_club: m.p2Club,
+    s1: m.s1,
+    s2: m.s2,
+    winner_name: m.winnerName,
+    is_co_champion: m.isCoChampion,
+    match_date: matchDate,
+    tournament_type: tournamentType,
+  }));
+
+  try {
+    const CHUNK = 500;
+    for (let i = 0; i < placementRows.length; i += CHUNK) {
+      const { error } = await sbV2
+        .from('board_placements')
+        .upsert(placementRows.slice(i, i + CHUNK), {
+          onConflict: 'board_slug,div_id,entry_id',
+        });
+      if (error) {
+        return { ok: false, placementsCount: 0, playersCount: 0, matchesCount: 0, error: error.message };
+      }
+    }
+
+    for (let i = 0; i < playerRows.length; i += CHUNK) {
+      const { error } = await sbV2
+        .from('player_board_stats')
+        .upsert(playerRows.slice(i, i + CHUNK), {
+          onConflict: 'board_slug,div_id,player_key',
+        });
+      if (error) {
+        return { ok: false, placementsCount: 0, playersCount: 0, matchesCount: 0, error: error.message };
+      }
+    }
+
+    for (let i = 0; i < h2hRows.length; i += CHUNK) {
+      const { error } = await sbV2
+        .from('head_to_head_logs')
+        .upsert(h2hRows.slice(i, i + CHUNK), {
+          onConflict: 'board_slug,div_id,kind,match_key',
+        });
+      if (error) {
+        return { ok: false, placementsCount: 0, playersCount: 0, matchesCount: 0, error: error.message };
+      }
+    }
+
+    if (markFinished) {
+      await sbV2.from('live_boards').update({ status: 'finished' }).eq('slug', slug);
+    }
+
+    return {
+      ok: true,
+      placementsCount: placementRows.length,
+      playersCount: playerRows.length,
+      matchesCount: h2hRows.length,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      placementsCount: 0,
+      playersCount: 0,
+      matchesCount: 0,
+      error: e instanceof Error ? e.message : 'network error',
+    };
   }
 }

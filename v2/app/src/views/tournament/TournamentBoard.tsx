@@ -1173,13 +1173,16 @@ export function TournamentBoard() {
         onApply={applyScore}
       />
 
-      {/* 대회 접수·진행 현황 대시보드 & 4시트 엑셀(.xlsx) 다운로드 모달 */}
+      {/* 공용 통합 통계 대시보드 & 4시트 엑셀(.xlsx) & DB 마감 정산 모달 */}
       <TournamentDashboardModal
         open={dashboardOpen}
         onClose={() => setDashboardOpen(false)}
         dataset={dataset}
         groupScoresByDiv={groupScoresByDiv}
         bracketScoresByDiv={bracketScoresByDiv}
+        boardSlug={roomId}
+        isHost={isHost}
+        dbConnected={dbConnected}
         onJumpToDivision={(divId) => {
           const target = dataset.divisions.find((d) => d.id === divId);
           if (target) {

@@ -4,3 +4,4 @@ export * from './engine/types';
 export * from './engine/groupLeague';
 export * from './engine/knockoutBracket';
 export * from './engine/simulator';
+export * from './engine/analyticsEngine';

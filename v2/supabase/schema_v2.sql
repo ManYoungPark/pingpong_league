@@ -611,3 +611,99 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN
     NULL;
 END $$;
+
+-- =============================================================================
+-- 17. 오픈대회 · 동호회 리그 공용 대시보드 통계 집계 테이블 (전처리/마감 정산용)
+--     - 경기 중에는 live_boards / live_match_scores에 초고속 원본 저장
+--     - 대회 마감(또는 통계 정산) 시 아래 3개 요약 테이블에 자동 UPSERT하여
+--       10년~30년 누적 대시보드(입상·개인전적·상대전적)를 0.05초 만에 조회!
+-- =============================================================================
+
+-- 17-A. 종목별 최종 입상 기록 (우승 / 공동우승 / 준우승 / 공동 3등 / 8강)
+CREATE TABLE IF NOT EXISTS pingpong_v2.board_placements (
+    board_slug      TEXT NOT NULL REFERENCES pingpong_v2.live_boards(slug) ON DELETE CASCADE,
+    div_id          TEXT NOT NULL,
+    entry_id        TEXT NOT NULL,
+    div_title       TEXT NOT NULL,
+    event_type      TEXT NOT NULL DEFAULT 'singles',
+    entry_name      TEXT NOT NULL,
+    club_name       TEXT NOT NULL DEFAULT '',
+    grade           TEXT NOT NULL DEFAULT '',
+    placement       TEXT NOT NULL,                            -- '우승','공동우승','준우승','공동 3등','8강'
+    medal_points    SMALLINT NOT NULL DEFAULT 0,              -- 우승/공동우승=4, 준우승=3, 공동3등=2, 8강=1
+    match_date      DATE NOT NULL DEFAULT CURRENT_DATE,
+    board_title     TEXT NOT NULL DEFAULT '',
+    tournament_type TEXT NOT NULL DEFAULT 'open_tournament',
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (board_slug, div_id, entry_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_board_placements_club
+    ON pingpong_v2.board_placements (club_name, match_date DESC);
+CREATE INDEX IF NOT EXISTS idx_board_placements_entry
+    ON pingpong_v2.board_placements (entry_name, match_date DESC);
+
+-- 17-B. 선수별 대회/리그 성적 요약 (개인 승률 · 세트득실 · 통산 랭킹용)
+CREATE TABLE IF NOT EXISTS pingpong_v2.player_board_stats (
+    board_slug      TEXT NOT NULL REFERENCES pingpong_v2.live_boards(slug) ON DELETE CASCADE,
+    div_id          TEXT NOT NULL,
+    player_key      TEXT NOT NULL,                            -- 예: '박만영::대덕밸리클럽' (추후 player_id 연결)
+    player_name     TEXT NOT NULL,
+    club_name       TEXT NOT NULL DEFAULT '',
+    grade           TEXT NOT NULL DEFAULT '',
+    played          SMALLINT NOT NULL DEFAULT 0,
+    wins            SMALLINT NOT NULL DEFAULT 0,
+    losses          SMALLINT NOT NULL DEFAULT 0,
+    sets_won        SMALLINT NOT NULL DEFAULT 0,
+    sets_lost       SMALLINT NOT NULL DEFAULT 0,
+    best_placement  TEXT NOT NULL DEFAULT '',
+    match_date      DATE NOT NULL DEFAULT CURRENT_DATE,
+    tournament_type TEXT NOT NULL DEFAULT 'open_tournament',
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (board_slug, div_id, player_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_player_board_stats_name
+    ON pingpong_v2.player_board_stats (player_name, club_name);
+
+-- 17-C. 경기별 맞대결 로그 (상대전적 H2H · ELO 재계산 · 역대 전적 검색용)
+CREATE TABLE IF NOT EXISTS pingpong_v2.head_to_head_logs (
+    board_slug      TEXT NOT NULL REFERENCES pingpong_v2.live_boards(slug) ON DELETE CASCADE,
+    div_id          TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('group', 'bracket')),
+    match_key       TEXT NOT NULL,
+    round_label     TEXT NOT NULL DEFAULT '',
+    p1_name         TEXT NOT NULL,
+    p1_club         TEXT NOT NULL DEFAULT '',
+    p2_name         TEXT NOT NULL,
+    p2_club         TEXT NOT NULL DEFAULT '',
+    s1              SMALLINT NOT NULL DEFAULT 0,
+    s2              SMALLINT NOT NULL DEFAULT 0,
+    winner_name     TEXT NOT NULL DEFAULT '',
+    is_co_champion  BOOLEAN NOT NULL DEFAULT FALSE,
+    match_date      DATE NOT NULL DEFAULT CURRENT_DATE,
+    tournament_type TEXT NOT NULL DEFAULT 'open_tournament',
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (board_slug, div_id, kind, match_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_h2h_players
+    ON pingpong_v2.head_to_head_logs (p1_name, p2_name);
+
+ALTER TABLE pingpong_v2.board_placements   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pingpong_v2.player_board_stats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pingpong_v2.head_to_head_logs  ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "mvp_all_board_placements" ON pingpong_v2.board_placements;
+CREATE POLICY "mvp_all_board_placements"
+    ON pingpong_v2.board_placements FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "mvp_all_player_board_stats" ON pingpong_v2.player_board_stats;
+CREATE POLICY "mvp_all_player_board_stats"
+    ON pingpong_v2.player_board_stats FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "mvp_all_head_to_head_logs" ON pingpong_v2.head_to_head_logs;
+CREATE POLICY "mvp_all_head_to_head_logs"
+    ON pingpong_v2.head_to_head_logs FOR ALL USING (true) WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pingpong_v2 TO anon, authenticated, service_role;
