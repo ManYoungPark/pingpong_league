@@ -202,11 +202,14 @@ function getRoundName(matchCount: number): string {
 }
 
 /**
- * 상위부 또는 하위부 엔트리 목록으로부터 ITTF 시드 기반 토너먼트 트리 생성
- * - 같은 조 1회전 재대결 회피 + BYE vs BYE 0% + 결승 공동우승 지원
+ * 상위부 또는 하위부 엔트리(내부 순위별 그룹)로부터 ITTF 표준 시드 기반 토너먼트 트리 생성
+ * - 내부 1위(상위부: 각 조 1위 / 하위부: 각 조 최상위)는 1..G번 시드로 배정 (BYE 우선 수혜)
+ * - 내부 2위는 반드시 자기 조 1위와 반대편 반구(Top <-> Bottom Half)에 배치 -> 결승 전 재대결 0%!
+ * - 내부 3위 이상(5~7인조)도 같은 1회전·2회전·같은 반구 충돌이 최소인 슬롯에 자동 배치
+ * - BYE vs BYE 0% + 결승 공동우승 지원
  */
-function buildBracketFromSeededSlots(
-  seededSlots: BracketSlot[],
+function buildBracketFromRankedMap(
+  byRank: Map<number, BracketSlot[]>,
   bracketScores: Record<string, GroupMatchScore>,
   idPrefix: string
 ): {
@@ -214,38 +217,157 @@ function buildBracketFromSeededSlots(
   rounds: BracketRound[];
   champion: BracketSlot | null;
   coChampions?: BracketSlot[];
+  totalCount: number;
 } {
-  const Q = seededSlots.length;
+  const rankKeys = Array.from(byRank.keys()).sort((a, b) => a - b);
+  const allSlots: BracketSlot[] = [];
+  rankKeys.forEach((rk) => allSlots.push(...(byRank.get(rk) || [])));
+
+  const Q = allSlots.length;
   if (Q < 2) {
-    return { bracketSize: 2, rounds: [], champion: seededSlots[0] || null };
+    return { bracketSize: 2, rounds: [], champion: allSlots[0] || null, totalCount: Q };
   }
 
   let B = 2;
   while (B < Q) B *= 2;
   const totalRounds = Math.log2(B);
   const seedPositions = generateStandardSeedPositions(B);
+  const halfB = B / 2;
 
-  const slots: BracketSlot[] = seedPositions.map((seedNum) => {
-    if (seedNum <= Q) return seededSlots[seedNum - 1];
-    return { label: 'BYE', isBye: true, entry: null };
+  // seedNum(1..Q) -> 실제 슬롯 인덱스(0..B-1) 역매핑
+  const slotIdxBySeed = new Map<number, number>();
+  seedPositions.forEach((seedNum, slotIdx) => slotIdxBySeed.set(seedNum, slotIdx));
+
+  const slots: BracketSlot[] = Array.from({ length: B }, () => ({
+    label: 'BYE',
+    isBye: true,
+    entry: null,
+  }));
+
+  // 1) 내부 1위 (각 조 최상위): 시드 1..G1 그대로 배치 + 어느 Half에 들어갔는지 기록
+  const rank1 = byRank.get(rankKeys[0]) || [];
+  const rank1HalfByGroup = new Map<number, 'top' | 'bottom'>();
+  let seedCursor = 1;
+
+  rank1.forEach((slot) => {
+    const sIdx = slotIdxBySeed.get(seedCursor)!;
+    slots[sIdx] = slot;
+    if (slot.groupNo !== undefined) {
+      rank1HalfByGroup.set(slot.groupNo, sIdx < halfB ? 'top' : 'bottom');
+    }
+    seedCursor++;
   });
 
-  // 1회전 같은 조 회피 스왑 (인접하지 않은 정상 슬롯과 1회 교환)
-  for (let m = 0; m < B / 2; m++) {
-    const s1 = slots[m * 2];
-    const s2 = slots[m * 2 + 1];
-    if (!s1.isBye && !s2.isBye && s1.groupNo && s1.groupNo === s2.groupNo) {
-      for (let other = 0; other < B / 2; other++) {
-        if (other === m) continue;
-        const o1 = slots[other * 2];
-        const o2 = slots[other * 2 + 1];
-        if (!o2.isBye && o2.groupNo !== s1.groupNo && o1.groupNo !== s2.groupNo) {
-          slots[m * 2 + 1] = o2;
-          slots[other * 2 + 1] = s2;
-          break;
+  // 2) 내부 2위: 자기 조 1위와 반대편 반구(Top <-> Bottom Half)에 100% 분리 배치!
+  if (rankKeys.length >= 2) {
+    const rank2 = byRank.get(rankKeys[1]) || [];
+    const r2SeedIndices: number[] = [];
+    for (let k = 0; k < rank2.length; k++) {
+      r2SeedIndices.push(slotIdxBySeed.get(seedCursor + k)!);
+    }
+    seedCursor += rank2.length;
+
+    const topTargets = r2SeedIndices.filter((idx) => idx < halfB);
+    const botTargets = r2SeedIndices.filter((idx) => idx >= halfB);
+
+    // Bottom에 1위가 있는 조의 2위는 Top으로, Top에 1위가 있는 조의 2위는 Bottom으로!
+    const wantTop = rank2.filter(
+      (s) => s.groupNo !== undefined && rank1HalfByGroup.get(s.groupNo) === 'bottom'
+    );
+    const wantBot = rank2.filter(
+      (s) => s.groupNo !== undefined && rank1HalfByGroup.get(s.groupNo) === 'top'
+    );
+    const placedIds = new Set<BracketSlot>();
+
+    // 반대편 반구 내에서도 1회전 상대와 다른 조가 되도록 역순 매칭
+    const pickBestSlot = (candidateIndices: number[], groupNo: number | undefined): number => {
+      let bestIdx = candidateIndices[0];
+      let bestPenalty = Infinity;
+      for (const idx of candidateIndices) {
+        let penalty = 0;
+        const pairStart = Math.floor(idx / 2) * 2;
+        const quadStart = Math.floor(idx / 4) * 4;
+        for (let p = pairStart; p < pairStart + 2; p++) {
+          if (groupNo !== undefined && slots[p].groupNo === groupNo) penalty += 1000;
+        }
+        for (let q = quadStart; q < Math.min(B, quadStart + 4); q++) {
+          if (groupNo !== undefined && slots[q].groupNo === groupNo) penalty += 100;
+        }
+        if (penalty < bestPenalty) {
+          bestPenalty = penalty;
+          bestIdx = idx;
         }
       }
+      return bestIdx;
+    };
+
+    const freeTop = [...topTargets];
+    const freeBot = [...botTargets];
+
+    wantTop.forEach((slot) => {
+      if (freeTop.length === 0) return;
+      const chosen = pickBestSlot(freeTop, slot.groupNo);
+      slots[chosen] = slot;
+      freeTop.splice(freeTop.indexOf(chosen), 1);
+      placedIds.add(slot);
+    });
+
+    wantBot.forEach((slot) => {
+      if (freeBot.length === 0) return;
+      const chosen = pickBestSlot(freeBot, slot.groupNo);
+      slots[chosen] = slot;
+      freeBot.splice(freeBot.indexOf(chosen), 1);
+      placedIds.add(slot);
+    });
+
+    const leftoverSlots = rank2.filter((s) => !placedIds.has(s));
+    const freeAll = [...freeTop, ...freeBot];
+    leftoverSlots.forEach((slot) => {
+      if (freeAll.length === 0) return;
+      const chosen = pickBestSlot(freeAll, slot.groupNo);
+      slots[chosen] = slot;
+      freeAll.splice(freeAll.indexOf(chosen), 1);
+    });
+  }
+
+  // 3) 내부 3위 이상 (5인조·6인조 등에서 3번째 이상 진출자): 같은 조 충돌 최소 자리에 배치
+  for (let rki = 2; rki < rankKeys.length; rki++) {
+    const groupRankSlots = byRank.get(rankKeys[rki]) || [];
+    const freeIndices: number[] = [];
+    for (let k = 0; k < groupRankSlots.length; k++) {
+      freeIndices.push(slotIdxBySeed.get(seedCursor + k)!);
     }
+    seedCursor += groupRankSlots.length;
+
+    groupRankSlots.forEach((slot) => {
+      if (freeIndices.length === 0) return;
+      let bestIdx = freeIndices[0];
+      let bestPenalty = Infinity;
+      for (const idx of freeIndices) {
+        let penalty = 0;
+        const gno = slot.groupNo;
+        if (gno !== undefined) {
+          const pairStart = Math.floor(idx / 2) * 2;
+          const quadStart = Math.floor(idx / 4) * 4;
+          const halfStart = idx < halfB ? 0 : halfB;
+          for (let p = pairStart; p < pairStart + 2; p++) {
+            if (slots[p].groupNo === gno) penalty += 1000;
+          }
+          for (let q = quadStart; q < Math.min(B, quadStart + 4); q++) {
+            if (slots[q].groupNo === gno) penalty += 100;
+          }
+          for (let h = halfStart; h < halfStart + halfB; h++) {
+            if (slots[h].groupNo === gno) penalty += 10;
+          }
+        }
+        if (penalty < bestPenalty) {
+          bestPenalty = penalty;
+          bestIdx = idx;
+        }
+      }
+      slots[bestIdx] = slot;
+      freeIndices.splice(freeIndices.indexOf(bestIdx), 1);
+    });
   }
 
   const rounds: BracketRound[] = [];
@@ -318,6 +440,7 @@ function buildBracketFromSeededSlots(
       finalMatch?.isCoChampion && finalMatch.slot1.entry && finalMatch.slot2.entry
         ? [finalMatch.slot1, finalMatch.slot2]
         : undefined,
+    totalCount: Q,
   };
 }
 
@@ -325,7 +448,7 @@ function buildBracketFromSeededSlots(
  * 동호회 예선 조별리그 결과 -> 상위부 본선 + 하위부 본선 자동 분리 생성!
  * - 각 조의 상위 Math.round(n / 2)명 -> 상위부 본선
  * - 나머지 하위 인원 -> 하위부 본선
- * - 스네이크 시드 배정(1위 정방향, 2위 역방향, 3위 정방향...)으로 같은 조 결승 전 재대결 회피!
+ * - ITTF 반대편 반구 배치: 같은 조 1위와 2위는 결승전 전까지 절대 만나지 않도록 반대 Half에 배치!
  */
 export function buildClubUpperLowerBrackets(
   groups: RawGroup[],
@@ -372,25 +495,14 @@ export function buildClubUpperLowerBrackets(
     }
   });
 
-  const toSnakeSeeded = (map: Map<number, BracketSlot[]>): BracketSlot[] => {
-    const out: BracketSlot[] = [];
-    const ranks = Array.from(map.keys()).sort((a, b) => a - b);
-    ranks.forEach((rk) => {
-      const arr = [...(map.get(rk) || [])];
-      if (rk % 2 === 0) arr.reverse(); // 짝수 순위는 역순 스네이크
-      out.push(...arr);
-    });
-    return out;
-  };
-
-  const upperSlots = toSnakeSeeded(upperByRank);
-  const lowerSlots = toSnakeSeeded(lowerByRank);
+  const upper = buildBracketFromRankedMap(upperByRank, upperBracketScores, 'U-');
+  const lower = buildBracketFromRankedMap(lowerByRank, lowerBracketScores, 'L-');
 
   return {
-    upper: buildBracketFromSeededSlots(upperSlots, upperBracketScores, 'U-'),
-    lower: buildBracketFromSeededSlots(lowerSlots, lowerBracketScores, 'L-'),
-    upperCount: upperSlots.length,
-    lowerCount: lowerSlots.length,
+    upper,
+    lower,
+    upperCount: upper.totalCount,
+    lowerCount: lower.totalCount,
   };
 }
 
