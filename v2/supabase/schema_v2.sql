@@ -31,38 +31,65 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- =============================================================================
--- 1. 동호회 / 협회 (멀티 테넌트 주최 단위)
+-- 1. 동호회 / 구장 / 협회 (멀티 테넌트 + 개명/합병/폐업 30년 보존 지원)
+--    - PK: 불변 UUID (이름이 바뀌거나 폐업해도 절대 변경·삭제 금지!)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS pingpong_v2.clubs (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    slug            TEXT UNIQUE NOT NULL,                     -- 예: 'daedeok-valley', 'yuseong-tta'
-    name            TEXT NOT NULL,                            -- 예: '대덕밸리 탁구동호회', '유성구탁구협회'
-    club_type       TEXT NOT NULL DEFAULT 'club'
-                    CHECK (club_type IN ('club', 'gym', 'association')),
-    region          TEXT NOT NULL DEFAULT '',                 -- 예: '대전-유성'
-    plan            TEXT NOT NULL DEFAULT 'free'
-                    CHECK (plan IN ('free', 'pro', 'association')),
-    admin_pin_hash  TEXT,                                     -- 진행자/총무 PIN 해시
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    slug                TEXT UNIQUE NOT NULL,                     -- 예: 'daedeok-valley', 'yuseong-tta'
+    name                TEXT NOT NULL,                            -- 현재 구장/동호회명
+    club_type           TEXT NOT NULL DEFAULT 'club'
+                        CHECK (club_type IN ('club', 'gym', 'association')),
+    region              TEXT NOT NULL DEFAULT '',                 -- 예: '대전-유성'
+    status              TEXT NOT NULL DEFAULT 'active'
+                        CHECK (status IN ('active', 'closed', 'merged')), -- 폐업(closed) 시 DELETE 금지!
+    closed_at           DATE,                                     -- 폐업/해체 일자
+    merged_into_club_id UUID REFERENCES pingpong_v2.clubs(id) ON DELETE SET NULL, -- 합병 시 존속 구장 ID
+    plan                TEXT NOT NULL DEFAULT 'free'
+                        CHECK (plan IN ('free', 'pro', 'association')),
+    admin_pin_hash      TEXT,                                     -- 진행자/총무 PIN 해시
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 같은 지역 내 활성 구장명 중복 방지 (폐업 구장명은 추후 타 구장이 재사용 가능)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_clubs_active_region_name
+    ON pingpong_v2.clubs (region, name)
+    WHERE status = 'active';
 
 CREATE TRIGGER trg_clubs_updated_at
     BEFORE UPDATE ON pingpong_v2.clubs
     FOR EACH ROW EXECUTE FUNCTION pingpong_v2.set_updated_at();
 
+-- 1-B. 구장·동호회 개명(리브랜딩) 이력 (같은 club_id 유지 + 과거 이름 타임라인 보존)
+CREATE TABLE IF NOT EXISTS pingpong_v2.club_name_history (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    club_id     UUID NOT NULL REFERENCES pingpong_v2.clubs(id) ON DELETE CASCADE,
+    old_name    TEXT NOT NULL,
+    new_name    TEXT NOT NULL,
+    changed_at  DATE NOT NULL DEFAULT CURRENT_DATE,
+    reason      TEXT DEFAULT '',                                  -- 예: '구장명 변경', '동호회 리브랜딩'
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_club_name_history_club
+    ON pingpong_v2.club_name_history (club_id, changed_at DESC);
+
 -- =============================================================================
--- 2. 전역 선수 마스터 (동호회 회원은 휴대폰 NULL 허용 · 오픈대회는 phone_hash 연결)
+-- 2. 전역 선수 마스터 (불변 UUID PK + 외부 공유용 고유번호 player_code)
 -- =============================================================================
+CREATE SEQUENCE IF NOT EXISTS pingpong_v2.player_code_seq START 100001;
+
 CREATE TABLE IF NOT EXISTS pingpong_v2.players (
     id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_code           TEXT UNIQUE NOT NULL DEFAULT ('PP-' || nextval('pingpong_v2.player_code_seq')::TEXT),
     name                  TEXT NOT NULL,
-    birth_year            SMALLINT CHECK (birth_year IS NULL OR (birth_year BETWEEN 1930 AND 2025)),
+    birth_year            SMALLINT CHECK (birth_year IS NULL OR (birth_year BETWEEN 1920 AND 2030)),
     gender                TEXT CHECK (gender IS NULL OR gender IN ('M', 'F')),
     -- 동호회 내부 회원은 인증 불필요(NULL 허용). 오픈대회 참가 시 1회 인증으로 연결
-    phone_hash            TEXT UNIQUE,                        -- SHA-256 해시 (원문 번호 직접 노출 방지)
+    phone_hash            TEXT,                                   -- SHA-256 해시 (부분 유니크로 NULL/병합 허용)
     phone_last4           TEXT CHECK (phone_last4 IS NULL OR length(phone_last4) = 4),
-    kakao_id              TEXT UNIQUE,                        -- 추후 카카오 1초 로그인 확장용
+    kakao_id              TEXT UNIQUE,                            -- 추후 카카오 1초 로그인 확장용
     -- 번호 변경 / 중복 계정 1클릭 병합 지원 (데이터 유실 0%)
     merged_into_player_id UUID REFERENCES pingpong_v2.players(id) ON DELETE SET NULL,
     -- 전국 오픈대회 공통 실력 지표 (지역별 부수 차이를 보완하는 객관 레이팅)
@@ -74,6 +101,11 @@ CREATE TABLE IF NOT EXISTS pingpong_v2.players (
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 활성 계정의 휴대폰 번호 중복 가입 차단 (동호회 NULL 및 병합 완료 계정은 제외)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_players_active_phone
+    ON pingpong_v2.players (phone_hash)
+    WHERE phone_hash IS NOT NULL AND merged_into_player_id IS NULL;
+
 -- 이름 + 출생연도 인덱스: 번호가 바뀐 동일인 자동 탐지 및 통합 검색 0.001초 응답
 CREATE INDEX IF NOT EXISTS idx_players_name_birth ON pingpong_v2.players (name, birth_year);
 CREATE INDEX IF NOT EXISTS idx_players_name ON pingpong_v2.players (name);
@@ -81,6 +113,57 @@ CREATE INDEX IF NOT EXISTS idx_players_name ON pingpong_v2.players (name);
 CREATE TRIGGER trg_players_updated_at
     BEFORE UPDATE ON pingpong_v2.players
     FOR EACH ROW EXECUTE FUNCTION pingpong_v2.set_updated_at();
+
+-- 2-B. 선수 소속 동호회 이적·재가입 타임라인 (A -> B -> A 재가입 무제한 허용!)
+CREATE TABLE IF NOT EXISTS pingpong_v2.player_club_history (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id           UUID NOT NULL REFERENCES pingpong_v2.players(id) ON DELETE CASCADE,
+    club_id             UUID REFERENCES pingpong_v2.clubs(id) ON DELETE SET NULL,
+    club_name_snapshot  TEXT NOT NULL,                            -- 가입 당시 구장/동호회명 스냅샷
+    joined_at           DATE NOT NULL DEFAULT CURRENT_DATE,
+    left_at             DATE,                                     -- NULL이면 현재 소속 활동 중
+    leave_reason        TEXT DEFAULT ''
+                        CHECK (leave_reason IN ('', 'transfer', 'club_closed', 'club_merged', 'personal')),
+    is_primary          BOOLEAN NOT NULL DEFAULT TRUE,            -- 복수 소속(예: 서울+구미) 시 주 소속 표시
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 같은 구장에 '현재 소속(left_at IS NULL)' 중복만 차단 -> 탈퇴 후 재가입은 자유롭게 이력 누적!
+CREATE UNIQUE INDEX IF NOT EXISTS uq_player_club_active
+    ON pingpong_v2.player_club_history (player_id, club_id)
+    WHERE club_id IS NOT NULL AND left_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_player_club_history_player
+    ON pingpong_v2.player_club_history (player_id, joined_at DESC);
+
+-- 2-C. 선수 부수 승급·하향 변동 타임라인 (30년 승급 이력 & 하향 출전 심사 근거)
+CREATE TABLE IF NOT EXISTS pingpong_v2.player_grade_history (
+    id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id            UUID NOT NULL REFERENCES pingpong_v2.players(id) ON DELETE CASCADE,
+    scope                TEXT NOT NULL CHECK (scope IN ('club', 'region')),
+    scope_key            TEXT NOT NULL,                           -- club_id 또는 지역명('대전', '서울', '경북-구미')
+    old_grade_label      TEXT DEFAULT '',
+    new_grade_label      TEXT NOT NULL,
+    new_grade_num        NUMERIC(3,1) NOT NULL,
+    reason               TEXT NOT NULL DEFAULT '',                -- 예: '제8회 대전협회장배 4부 우승 승급'
+    source_tournament_id UUID,                                    -- 승급 계기가 된 대회 ID (선택)
+    changed_at           DATE NOT NULL DEFAULT CURRENT_DATE,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_player_grade_history_player
+    ON pingpong_v2.player_grade_history (player_id, changed_at DESC);
+
+-- 2-D. 선수 개명·번호변경·중복병합 감사 로그 (오병합 시 되돌리기 근거)
+CREATE TABLE IF NOT EXISTS pingpong_v2.player_identity_logs (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id   UUID NOT NULL REFERENCES pingpong_v2.players(id) ON DELETE CASCADE,
+    action_type TEXT NOT NULL CHECK (action_type IN ('rename', 'phone_change', 'merge', 'unmerge')),
+    before_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    after_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    actor_note  TEXT DEFAULT '',                                  -- 처리한 관리자/사유
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 -- =============================================================================
 -- 3. 동호회 회원 & 동호회 자체 부수 (오픈대회 부수와 완전 분리!)
@@ -139,8 +222,10 @@ CREATE TABLE IF NOT EXISTS pingpong_v2.tournaments (
     status          TEXT NOT NULL DEFAULT 'open'
                     CHECK (status IN ('draft', 'open', 'live', 'finished')),
     tables_count    SMALLINT NOT NULL DEFAULT 6,
-    -- 대회 옵션: 핸디캡 규칙, 세트방식(bo3/bo5), 기록지 파싱 모드 등
+    -- 대회 옵션 & 당시 규정 스냅샷: 핸디캡 규칙, 세트방식(bo3/bo5), 승급 기준 등
     settings_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    rule_snapshot   JSONB NOT NULL DEFAULT '{}'::jsonb,       -- 몇십 년 뒤 규정 변경 대비 당시 규칙 박제
+    locked_at       TIMESTAMPTZ,                              -- 대회 최종 확정 잠금 시각 (오조작 방지)
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -204,14 +289,20 @@ CREATE TRIGGER trg_entries_updated_at
     FOR EACH ROW EXECUTE FUNCTION pingpong_v2.set_updated_at();
 
 -- =============================================================================
--- 8. 엔트리 소속 선수 (개인 전적 귀속 + 같은 종목 다른 팀 중복 출전 원천 차단!)
+-- 8. 엔트리 소속 선수 (개인 전적 귀속 + 당시 이름·부수·소속 영구 스냅샷!)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS pingpong_v2.entry_members (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    entry_id        UUID NOT NULL REFERENCES pingpong_v2.entries(id) ON DELETE CASCADE,
-    event_id        UUID NOT NULL REFERENCES pingpong_v2.tournament_events(id) ON DELETE CASCADE,
-    player_id       UUID NOT NULL REFERENCES pingpong_v2.players(id) ON DELETE RESTRICT,
-    member_order    SMALLINT NOT NULL DEFAULT 1,
+    id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entry_id             UUID NOT NULL REFERENCES pingpong_v2.entries(id) ON DELETE CASCADE,
+    event_id             UUID NOT NULL REFERENCES pingpong_v2.tournament_events(id) ON DELETE CASCADE,
+    player_id            UUID NOT NULL REFERENCES pingpong_v2.players(id) ON DELETE RESTRICT,
+    member_order         SMALLINT NOT NULL DEFAULT 1,
+    -- 당시 스냅샷: 10년 뒤 승급/이적/개명해도 '그 대회 당시 출전 정보' 영구 불변!
+    snapshot_name        TEXT NOT NULL DEFAULT '',
+    snapshot_grade_label TEXT NOT NULL DEFAULT '',
+    snapshot_grade_num   NUMERIC(3,1),
+    snapshot_club_id     UUID REFERENCES pingpong_v2.clubs(id) ON DELETE SET NULL,
+    snapshot_club_name   TEXT NOT NULL DEFAULT '',
     -- 핵심 제약: 동일 종목(event_id)에 같은 선수(player_id)가 다른 팀명으로 중복 등록 불가!
     UNIQUE (event_id, player_id)
 );
@@ -279,8 +370,21 @@ CREATE TABLE IF NOT EXISTS pingpong_v2.matches (
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_matches_slot
+    ON pingpong_v2.matches (event_id, stage, COALESCE(group_no, 0), round_no, match_no);
 CREATE INDEX IF NOT EXISTS idx_matches_event_stage ON pingpong_v2.matches (event_id, stage, round_no);
 CREATE INDEX IF NOT EXISTS idx_matches_court ON pingpong_v2.matches (court_id);
+
+-- 11-B. 경기 점수 정정 감사 로그 (누가·언제·왜 점수를 수정했는지 영구 추적)
+CREATE TABLE IF NOT EXISTS pingpong_v2.match_audit_logs (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    match_id     UUID NOT NULL REFERENCES pingpong_v2.matches(id) ON DELETE CASCADE,
+    before_score TEXT DEFAULT '',
+    after_score  TEXT DEFAULT '',
+    reason       TEXT DEFAULT '',
+    actor_note   TEXT DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 ALTER TABLE pingpong_v2.courts
     DROP CONSTRAINT IF EXISTS fk_courts_current_match;
