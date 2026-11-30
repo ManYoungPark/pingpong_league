@@ -331,7 +331,8 @@ export function buildClubUpperLowerBrackets(
   groups: RawGroup[],
   groupScores: Record<string, GroupMatchScore>,
   upperBracketScores: Record<string, GroupMatchScore>,
-  lowerBracketScores: Record<string, GroupMatchScore>
+  lowerBracketScores: Record<string, GroupMatchScore>,
+  manualRanksByGroup?: Record<number, Record<string, number>>
 ) {
   const upperByRank = new Map<number, BracketSlot[]>();
   const lowerByRank = new Map<number, BracketSlot[]>();
@@ -339,7 +340,12 @@ export function buildClubUpperLowerBrackets(
   groups.forEach((g) => {
     const n = g.entries.length;
     const upperCut = Math.round(n / 2); // 3명->2명, 4명->2명, 5명->3명, 6명->3명
-    const { standings, isComplete } = computeGroupStandings(g, groupScores, upperCut);
+    const { standings, isComplete } = computeGroupStandings(
+      g,
+      groupScores,
+      upperCut,
+      manualRanksByGroup?.[g.groupNo]
+    );
 
     for (let idx = 0; idx < n; idx++) {
       const rank = idx + 1;

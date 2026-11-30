@@ -1,38 +1,52 @@
 // v2/app/src/components/club/ClubRoundRobinMatrix.tsx
-// 동호회 리그전 전용 N×N 풀리그 크로스 테이블 (4~7명 1조에 최적화 · 기존 index.html 테이블 방식 계승)
+// 동호회 리그전 전용 N×N 풀리그 크로스 테이블 (4~7명 1조에 최적화 · 기존 index.html 테이블 방식 + 동률 판정 계승)
 
+import { Info } from 'lucide-react';
 import {
   computeGroupStandings,
   type GroupMatchScore,
   type RawGroup,
+  type TieBreakReason,
 } from '../../core/tournamentEngine';
 import type { ScoreModalTarget } from '../tournament/ScoreInputModal';
+import type { TieBreakModalTarget } from '../tournament/TieBreakModal';
 
 interface ClubRoundRobinMatrixProps {
   group: RawGroup;
   scores: Record<string, GroupMatchScore>;
+  manualRanks?: Record<string, number>;
   onOpenScoreModal: (target: ScoreModalTarget) => void;
+  onOpenTieBreak?: (target: TieBreakModalTarget) => void;
 }
+
+const TIE_BADGE_SHORT: Record<Exclude<TieBreakReason, 'TIE'>, string> = {
+  H2H: '승자승',
+  DIFF: '득실',
+  SF: '다득',
+};
 
 export function ClubRoundRobinMatrix({
   group,
   scores,
+  manualRanks,
   onOpenScoreModal,
+  onOpenTieBreak,
 }: ClubRoundRobinMatrixProps) {
   const n = group.entries.length;
   const upperCut = Math.round(n / 2); // 4명->2, 5명->3, 6명->3
-  const { standings, completedCount, totalMatches, isComplete } = computeGroupStandings(
-    group,
-    scores,
-    upperCut
-  );
+  const { standings, completedCount, totalMatches, isComplete, hasUnresolvedTie } =
+    computeGroupStandings(group, scores, upperCut, manualRanks);
 
   const standingById = new Map(standings.map((s) => [s.entry.id, s]));
 
   return (
     <div
       className={`bg-white rounded-2xl border-2 shadow-sm overflow-hidden transition ${
-        isComplete ? 'border-emerald-300' : 'border-slate-200'
+        hasUnresolvedTie
+          ? 'border-amber-400'
+          : isComplete
+          ? 'border-emerald-300'
+          : 'border-slate-200'
       }`}
     >
       {/* 조 헤더 */}
@@ -46,6 +60,11 @@ export function ClubRoundRobinMatrix({
             {group.groupNo}조
           </span>
           <span className="text-xs font-bold text-slate-500">{n}명 풀리그</span>
+          {hasUnresolvedTie && (
+            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+              ⚠ 동률 확정 필요
+            </span>
+          )}
         </div>
 
         <span
@@ -83,12 +102,16 @@ export function ClubRoundRobinMatrix({
               <th className="py-2 px-1.5 text-center font-black min-w-[38px] border-r border-slate-200 bg-slate-50">
                 득실
               </th>
-              <th className="py-2 px-2 text-center font-black min-w-[44px] bg-slate-50">순위</th>
+              <th className="py-2 px-2 text-center font-black min-w-[58px] bg-slate-50">순위</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {group.entries.map((rowEntry, rIdx) => {
               const st = standingById.get(rowEntry.id);
+              const isTieUnresolved = Boolean(st?.isTie && !st.isManualRank);
+              const hasTieBreakReason = Boolean(st?.tieReason && st.tieReason !== 'TIE');
+              const clickableRank = Boolean(st?.rank && (st.isTie || hasTieBreakReason) && onOpenTieBreak);
+
               return (
                 <tr key={`row-${rowEntry.id}`} className="hover:bg-slate-50/50">
                   {/* 좌측 고정 선수명 셀 (1. 2. 번호 제거) */}
@@ -167,20 +190,58 @@ export function ClubRoundRobinMatrix({
                     {st && st.played > 0 ? `${st.setDiff >= 0 ? '+' : ''}${st.setDiff}` : '-'}
                   </td>
 
-                  {/* 순위만 깔끔하게 표시 */}
-                  <td className="py-1.5 px-2 text-center bg-slate-50/60 whitespace-nowrap">
+                  {/* 순위 + 동률 판정 근거 / 완전 동률 수동 확정 버튼 */}
+                  <td className="py-1.5 px-1.5 text-center bg-slate-50/60 whitespace-nowrap">
                     {st?.rank ? (
-                      <span
-                        className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[11px] font-black ${
-                          st.rank === 1
-                            ? 'bg-amber-400 text-slate-950'
-                            : st.rank === 2
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {st.rank}위
-                      </span>
+                      clickableRank ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenTieBreak!({
+                              groupNo: group.groupNo,
+                              standing: st,
+                              manualRanks,
+                            })
+                          }
+                          className={`inline-flex items-center justify-center gap-0.5 px-2 py-0.5 rounded-md text-[11px] font-black transition cursor-pointer ${
+                            isTieUnresolved
+                              ? 'bg-rose-100 text-rose-700 border border-rose-300 hover:bg-rose-200'
+                              : st.isManualRank
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              : st.rank === 1
+                              ? 'bg-amber-400 text-slate-950 hover:bg-amber-500'
+                              : st.rank === 2
+                              ? 'bg-blue-600 text-white hover:bg-blue-700'
+                              : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                          }`}
+                          title={
+                            isTieUnresolved
+                              ? '완전 동률 · 클릭하여 수동 순위 확정'
+                              : st.isManualRank
+                              ? '수동 확정된 순위 · 클릭하여 변경/해제'
+                              : `${TIE_BADGE_SHORT[st.tieReason as Exclude<TieBreakReason, 'TIE'>]} 적용 · 클릭하여 판정 근거 보기`
+                          }
+                        >
+                          <span>{st.rankLabel || `${st.rank}위`}</span>
+                          {st.isManualRank ? (
+                            <span className="text-[9px] opacity-90">·수동</span>
+                          ) : hasTieBreakReason ? (
+                            <Info className="w-3 h-3 opacity-75 shrink-0" />
+                          ) : null}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[11px] font-black ${
+                            st.rank === 1
+                              ? 'bg-amber-400 text-slate-950'
+                              : st.rank === 2
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {st.rank}위
+                        </span>
+                      )
                     ) : (
                       <span className="text-[10px] font-bold text-slate-400">-</span>
                     )}

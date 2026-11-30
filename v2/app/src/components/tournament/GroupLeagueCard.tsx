@@ -1,14 +1,17 @@
 // v2/app/src/components/tournament/GroupLeagueCard.tsx
 // 예선 조별리그 1개 조 카드 & 60조 대응 1줄 요약 아코디언 행 — 오픈대회·동호회 공용
 
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, Info } from 'lucide-react';
 import {
   computeGroupStandings,
   getGroupMatchPairs,
   type GroupMatchScore,
+  type GroupStanding,
   type RawGroup,
 } from '../../core/tournamentEngine';
 import type { ScoreModalTarget } from './ScoreInputModal';
+import { TieBreakModal, type TieBreakModalTarget } from './TieBreakModal';
 
 interface GroupLeagueCardProps {
   group: RawGroup;
@@ -16,7 +19,9 @@ interface GroupLeagueCardProps {
   scores: Record<string, GroupMatchScore>;
   isHighlighted?: boolean;
   qualifyTopN?: number;
+  manualRanks?: Record<string, number>;
   onOpenScoreModal: (target: ScoreModalTarget) => void;
+  onOpenTieBreak?: (target: TieBreakModalTarget) => void;
 }
 
 export function GroupLeagueCard({
@@ -25,14 +30,24 @@ export function GroupLeagueCard({
   scores,
   isHighlighted = false,
   qualifyTopN = 2,
+  manualRanks,
   onOpenScoreModal,
+  onOpenTieBreak,
 }: GroupLeagueCardProps) {
+  const [localTieTarget, setLocalTieTarget] = useState<TieBreakModalTarget | null>(null);
   const pairs = getGroupMatchPairs(group);
   const { standings, completedCount, totalMatches, isComplete } = computeGroupStandings(
     group,
     scores,
-    qualifyTopN
+    qualifyTopN,
+    manualRanks
   );
+
+  const openTie = (st: GroupStanding) => {
+    const target: TieBreakModalTarget = { groupNo: group.groupNo, standing: st, manualRanks };
+    if (onOpenTieBreak) onOpenTieBreak(target);
+    else setLocalTieTarget(target);
+  };
 
   return (
     <article
@@ -81,19 +96,38 @@ export function GroupLeagueCard({
             }`}
           >
             <div className="min-w-0 flex-1 flex items-baseline gap-1 overflow-hidden">
-              {st.rank !== null && (
-                <span
-                  className={`text-[10px] font-black px-1 py-0.2 rounded shrink-0 ${
-                    st.rank === 1
-                      ? 'bg-amber-400 text-slate-950'
-                      : st.rank === 2
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-200 text-slate-600'
-                  }`}
-                >
-                  {st.rank}위
-                </span>
-              )}
+              {st.rank !== null &&
+                (st.isTie || (st.tieReason && st.tieReason !== 'TIE') ? (
+                  <button
+                    type="button"
+                    onClick={() => openTie(st)}
+                    className={`text-[10px] font-black px-1 py-0.2 rounded shrink-0 inline-flex items-center gap-0.5 cursor-pointer ${
+                      st.isTie && !st.isManualRank
+                        ? 'bg-rose-100 text-rose-700 border border-rose-300'
+                        : st.rank === 1
+                        ? 'bg-amber-400 text-slate-950'
+                        : st.rank === 2
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-200 text-slate-600'
+                    }`}
+                    title="동률 판정 근거 보기 / 순위 확정"
+                  >
+                    <span>{st.rankLabel || `${st.rank}위`}</span>
+                    <Info className="w-2.5 h-2.5 opacity-80" />
+                  </button>
+                ) : (
+                  <span
+                    className={`text-[10px] font-black px-1 py-0.2 rounded shrink-0 ${
+                      st.rank === 1
+                        ? 'bg-amber-400 text-slate-950'
+                        : st.rank === 2
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {st.rank}위
+                  </span>
+                ))}
               <span className="text-xs font-black text-slate-900 shrink-0">{st.entry.name}</span>
               {st.entry.grade && (
                 <span className="text-[10px] font-bold text-blue-600 shrink-0">
@@ -188,6 +222,9 @@ export function GroupLeagueCard({
           );
         })}
       </div>
+      {!onOpenTieBreak && (
+        <TieBreakModal target={localTieTarget} onClose={() => setLocalTieTarget(null)} />
+      )}
     </article>
   );
 }
@@ -200,7 +237,9 @@ interface GroupLeagueCompactRowProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
   qualifyTopN?: number;
+  manualRanks?: Record<string, number>;
   onOpenScoreModal: (target: ScoreModalTarget) => void;
+  onOpenTieBreak?: (target: TieBreakModalTarget) => void;
 }
 
 export function GroupLeagueCompactRow({
@@ -211,14 +250,24 @@ export function GroupLeagueCompactRow({
   isExpanded,
   onToggleExpand,
   qualifyTopN = 2,
+  manualRanks,
   onOpenScoreModal,
+  onOpenTieBreak,
 }: GroupLeagueCompactRowProps) {
+  const [localTieTarget, setLocalTieTarget] = useState<TieBreakModalTarget | null>(null);
   const pairs = getGroupMatchPairs(group);
   const { standings, completedCount, totalMatches, isComplete } = computeGroupStandings(
     group,
     scores,
-    qualifyTopN
+    qualifyTopN,
+    manualRanks
   );
+
+  const openTie = (st: GroupStanding) => {
+    const target: TieBreakModalTarget = { groupNo: group.groupNo, standing: st, manualRanks };
+    if (onOpenTieBreak) onOpenTieBreak(target);
+    else setLocalTieTarget(target);
+  };
 
   return (
     <div
@@ -345,19 +394,38 @@ export function GroupLeagueCompactRow({
                 }`}
               >
                 <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
-                  {st.rank !== null && (
-                    <span
-                      className={`text-[10px] font-black px-1 py-0.2 rounded shrink-0 ${
-                        st.rank === 1
-                          ? 'bg-amber-400 text-slate-950'
-                          : st.rank === 2
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {st.rank}위
-                    </span>
-                  )}
+                  {st.rank !== null &&
+                    (st.isTie || (st.tieReason && st.tieReason !== 'TIE') ? (
+                      <button
+                        type="button"
+                        onClick={() => openTie(st)}
+                        className={`text-[10px] font-black px-1 py-0.2 rounded shrink-0 inline-flex items-center gap-0.5 cursor-pointer ${
+                          st.isTie && !st.isManualRank
+                            ? 'bg-rose-100 text-rose-700 border border-rose-300'
+                            : st.rank === 1
+                            ? 'bg-amber-400 text-slate-950'
+                            : st.rank === 2
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                        title="동률 판정 근거 보기 / 순위 확정"
+                      >
+                        <span>{st.rankLabel || `${st.rank}위`}</span>
+                        <Info className="w-2.5 h-2.5 opacity-80" />
+                      </button>
+                    ) : (
+                      <span
+                        className={`text-[10px] font-black px-1 py-0.2 rounded shrink-0 ${
+                          st.rank === 1
+                            ? 'bg-amber-400 text-slate-950'
+                            : st.rank === 2
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {st.rank}위
+                      </span>
+                    ))}
                   <span className="font-black text-slate-900 shrink-0">{st.entry.name}</span>
                   {st.entry.grade && (
                     <span className="text-[10px] font-bold text-blue-600 shrink-0">{st.entry.grade}</span>
@@ -444,6 +512,9 @@ export function GroupLeagueCompactRow({
             })}
           </div>
         </div>
+      )}
+      {!onOpenTieBreak && (
+        <TieBreakModal target={localTieTarget} onClose={() => setLocalTieTarget(null)} />
       )}
     </div>
   );

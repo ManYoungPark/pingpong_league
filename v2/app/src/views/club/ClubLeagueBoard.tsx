@@ -66,6 +66,7 @@ import {
 import { GroupLeagueCard, GroupLeagueCompactRow } from '../../components/tournament/GroupLeagueCard';
 import { BracketTreeView } from '../tournament/BracketTreeView';
 import { ScoreInputModal, type ScoreModalTarget } from '../../components/tournament/ScoreInputModal';
+import { TieBreakModal, type TieBreakModalTarget } from '../../components/tournament/TieBreakModal';
 import { TournamentDashboardModal } from '../../components/tournament/TournamentDashboardModal';
 import { PrintCenterModal } from '../../components/tournament/PrintCenterModal';
 import { ClubAnalyticsDashboard } from '../../components/club/ClubAnalyticsDashboard';
@@ -154,6 +155,10 @@ export function ClubLeagueBoard() {
   const [groupScores, setGroupScores] = useState<Record<string, GroupMatchScore>>({});
   const [upperBracketScores, setUpperBracketScores] = useState<Record<string, GroupMatchScore>>({});
   const [lowerBracketScores, setLowerBracketScores] = useState<Record<string, GroupMatchScore>>({});
+  // 예선 완전 동률 시 수동 순위 확정 (groupNo -> { entryId -> rank })
+  const [manualRanksByGroup, setManualRanksByGroup] = useState<
+    Record<number, Record<string, number>>
+  >({});
 
   // UI 탭 & 모달 상태
   const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'dashboard'>('group');
@@ -161,6 +166,7 @@ export function ClubLeagueBoard() {
   const [groupViewMode, setGroupViewMode] = useState<'matrix' | 'compact' | 'cards'>('matrix');
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
+  const [tieBreakModal, setTieBreakModal] = useState<TieBreakModalTarget | null>(null);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [dbConnected, setDbConnected] = useState(false);
@@ -187,17 +193,39 @@ export function ClubLeagueBoard() {
     [clubName, leagueTitle, matchDate, groups]
   );
 
-  // 상위부 / 하위부 본선 토너먼트 자동 생성!
+  // 상위부 / 하위부 본선 토너먼트 자동 생성! (완전 동률 수동 확정 순위까지 반영)
   const splitBrackets = useMemo(
     () =>
       buildClubUpperLowerBrackets(
         groups,
         groupScores,
         upperBracketScores,
-        lowerBracketScores
+        lowerBracketScores,
+        manualRanksByGroup
       ),
-    [groups, groupScores, upperBracketScores, lowerBracketScores]
+    [groups, groupScores, upperBracketScores, lowerBracketScores, manualRanksByGroup]
   );
+
+  // 완전 동률 수동 순위 확정 핸들러 (index.html openRankPortal과 동일: 같은 조 중복 순위 자동 정리)
+  const handleSelectManualRank = (groupNo: number, entryId: string, rank: number | null) => {
+    if (!isOfficer) {
+      setPinModalOpen(true);
+      return;
+    }
+    setManualRanksByGroup((prev) => {
+      const cur = { ...(prev[groupNo] || {}) };
+      if (rank === null) {
+        delete cur[entryId];
+      } else {
+        for (const [eid, rk] of Object.entries(cur)) {
+          if (eid !== entryId && rk === rank) delete cur[eid];
+        }
+        cur[entryId] = rank;
+      }
+      return { ...prev, [groupNo]: cur };
+    });
+    flash(rank === null ? '↩️ 수동 순위 확정을 해제했습니다.' : `✅ ${groupNo}조 순위를 ${rank}위로 확정했습니다.`);
+  };
 
   const upperPodium = useMemo(
     () => computePodiumAndPlacements(splitBrackets.upper.rounds).podium,
@@ -551,6 +579,7 @@ export function ClubLeagueBoard() {
     setGroupScores({});
     setUpperBracketScores({});
     setLowerBracketScores({});
+    setManualRanksByGroup({});
     setExpandedGroups({});
     setMainTab('group');
 
@@ -692,6 +721,7 @@ export function ClubLeagueBoard() {
     setGroupScores(nextG);
     setUpperBracketScores({});
     setLowerBracketScores({});
+    setManualRanksByGroup({});
     liveRoomRef.current?.broadcastFullScores({ 'club-main': nextG }, { 'club-main': {} });
     if (dbConnected) {
       void ensureBoardInDb().then((ok) => {
@@ -706,6 +736,7 @@ export function ClubLeagueBoard() {
     setGroupScores({});
     setUpperBracketScores({});
     setLowerBracketScores({});
+    setManualRanksByGroup({});
     liveRoomRef.current?.broadcastFullScores({ 'club-main': {} }, { 'club-main': {} });
     if (dbConnected) void clearBoardScoresInDb(boardSlug);
     flash('🔄 오늘 리그전 점수가 초기화되었습니다.');
@@ -1144,7 +1175,9 @@ export function ClubLeagueBoard() {
                     key={group.groupNo}
                     group={group}
                     scores={groupScores}
+                    manualRanks={manualRanksByGroup[group.groupNo]}
                     onOpenScoreModal={requestScore}
+                    onOpenTieBreak={setTieBreakModal}
                   />
                 ))}
               </div>
@@ -1157,6 +1190,7 @@ export function ClubLeagueBoard() {
                     eventType="singles"
                     scores={groupScores}
                     qualifyTopN={Math.round(group.entries.length / 2)}
+                    manualRanks={manualRanksByGroup[group.groupNo]}
                     isExpanded={Boolean(expandedGroups[group.groupNo])}
                     onToggleExpand={() =>
                       setExpandedGroups((prev) => ({
@@ -1165,6 +1199,7 @@ export function ClubLeagueBoard() {
                       }))
                     }
                     onOpenScoreModal={requestScore}
+                    onOpenTieBreak={setTieBreakModal}
                   />
                 ))}
               </div>
@@ -1177,7 +1212,9 @@ export function ClubLeagueBoard() {
                     eventType="singles"
                     scores={groupScores}
                     qualifyTopN={Math.round(group.entries.length / 2)}
+                    manualRanks={manualRanksByGroup[group.groupNo]}
                     onOpenScoreModal={requestScore}
+                    onOpenTieBreak={setTieBreakModal}
                   />
                 ))}
               </div>
@@ -1250,6 +1287,14 @@ export function ClubLeagueBoard() {
         onClose={() => setScoreModal(null)}
         onApply={applyScore}
         onDeleteScore={deleteCurrentScore}
+      />
+
+      {/* 공용 동률 판정 근거 & 완전 동률 수동 순위 확정 모달 */}
+      <TieBreakModal
+        target={tieBreakModal}
+        canEditManualRank={isOfficer}
+        onSelectManualRank={handleSelectManualRank}
+        onClose={() => setTieBreakModal(null)}
       />
 
       {/* 공용 4탭 통계 대시보드 (입상·개인전적·상대전적·엑셀·DB 마감정산) */}

@@ -46,6 +46,56 @@ export function isCoChampionScore(sc?: GroupMatchScore | null): boolean {
   return Boolean(sc && sc.s1 === CO_CHAMPION_SCORE && sc.s2 === CO_CHAMPION_SCORE);
 }
 
+export type TieBreakReason = 'H2H' | 'DIFF' | 'SF' | 'TIE';
+
+export interface TieBreakTableRow {
+  entryId: string;
+  name: string;
+  h2h: number;
+  subFor: number;
+  subAgainst: number;
+  subDiff: number;
+}
+
+export interface TieBreakMatchLog {
+  aId: string;
+  bId: string;
+  aName: string;
+  bName: string;
+  aScore: number;
+  bScore: number;
+  winnerId: string | null;
+}
+
+export interface TieBreakRoundLog {
+  pts: number;
+  members: { id: string; name: string }[];
+  rule: TieBreakReason;
+  table: TieBreakTableRow[];
+  matches: TieBreakMatchLog[];
+  note: string;
+}
+
+export interface StandingExplanation {
+  entryId: string;
+  name: string;
+  recordText: string;
+  rank: number | null;
+  badge: TieBreakReason | null;
+  summary: string;
+  decision: {
+    rule: TieBreakReason;
+    text: string;
+  } | null;
+  rounds: TieBreakRoundLog[];
+}
+
+export interface GroupTieGroup {
+  tieKey: string;
+  baseRank: number;
+  members: { id: string; name: string }[];
+}
+
 export interface GroupStanding {
   entry: RawEntry;
   played: number;
@@ -54,8 +104,18 @@ export interface GroupStanding {
   setsWon: number;
   setsLost: number;
   setDiff: number;
-  rank: number | null; // 1, 2, 3... (경기 진행 시 순위)
+  rank: number | null; // 1, 2, 3... (수동 확정 포함 최종 순위)
   qualified: boolean;  // 본선 진출 여부
+  // index.html 동률 판정(타이브레이크) 확장 메타데이터
+  autoRank?: number | null;
+  tieReason?: TieBreakReason | null;
+  isTie?: boolean;
+  isManualRank?: boolean;
+  tieKey?: string | null;
+  tieMembers?: { id: string; name: string }[] | null;
+  tieBaseRank?: number | null;
+  rankLabel?: string;
+  explain?: StandingExplanation;
 }
 
 export interface GroupMatchPair {
