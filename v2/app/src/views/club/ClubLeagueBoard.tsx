@@ -104,6 +104,31 @@ function membersStorageKey(clubSlug: string) {
   return `pingpong_v2_club_members_${clubSlug}`;
 }
 
+function loadInitialClubMembers(clubSlug: string): ClubMember[] {
+  try {
+    const saved = localStorage.getItem(membersStorageKey(clubSlug));
+    if (saved) {
+      const parsed = JSON.parse(saved) as ClubMember[];
+      if (Array.isArray(parsed)) {
+        // 이전 버그로 신규 동호회 로컬스토리지에 잘못 저장된 대덕밸리 기본 시드(dv-*) 자동 청소
+        const isLeakedDaedeokSeed =
+          clubSlug !== 'daedeok-valley' &&
+          parsed.length > 0 &&
+          parsed.every((m) => typeof m.id === 'string' && m.id.startsWith('dv-'));
+        if (isLeakedDaedeokSeed) {
+          localStorage.removeItem(membersStorageKey(clubSlug));
+          return [];
+        }
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  // 대덕밸리만 기본 시드 사용, 모든 신규 동호회는 0명으로 깔끔하게 시작!
+  return clubSlug === 'daedeok-valley' ? DEFAULT_DAEDEOK_MEMBERS : [];
+}
+
 export function ClubLeagueBoard() {
   const { clubSlug: rawSlug } = useParams();
   const clubSlug = (rawSlug || 'daedeok-valley').trim();
@@ -127,27 +152,44 @@ export function ClubLeagueBoard() {
     return `${d.getMonth() + 1}월 정기 리그전`;
   });
 
-  // 동호회 회원 명단 (자체 부수 독립 관리)
-  const [members, setMembers] = useState<ClubMember[]>(() => {
-    try {
-      const saved = localStorage.getItem(membersStorageKey(clubSlug));
-      if (saved) {
-        const parsed = JSON.parse(saved) as ClubMember[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
+  // 동호회 회원 명단 (클럽별 100% 독립 관리 — 신규 동호회는 0명으로 시작!)
+  const [members, setMembers] = useState<ClubMember[]>(() => loadInitialClubMembers(clubSlug));
+  const [membersHydrated, setMembersHydrated] = useState<boolean>(false);
+
+  // clubSlug 전환 시 해당 클럽의 독립 명단·보드 상태로 완전 초기화
+  useEffect(() => {
+    setMembersHydrated(false);
+    const initial = loadInitialClubMembers(clubSlug);
+    setMembers(initial);
+    setSelectedIds(new Set());
+    setGroupScores({});
+    setUpperBracketScores({});
+    setLowerBracketScores({});
+    setManualRanksByGroup({});
+    setEditingGroupNos(new Set());
+    if (clubSlug !== 'daedeok-valley') {
+      setGroups([]);
+      if (initial.length === 0) setMainTab('setup');
+    } else {
+      setGroups(
+        buildBalancedClubGroups(
+          initial.filter((m) => m.active).slice(0, 16),
+          4,
+          clubName,
+          'balanced'
+        )
+      );
     }
-    return DEFAULT_DAEDEOK_MEMBERS;
-  });
+  }, [clubSlug]);
 
   useEffect(() => {
+    if (!membersHydrated && clubSlug !== 'daedeok-valley' && members.length === 0) return;
     try {
       localStorage.setItem(membersStorageKey(clubSlug), JSON.stringify(members));
     } catch {
       // ignore
     }
-  }, [clubSlug, members]);
+  }, [clubSlug, members, membersHydrated]);
 
   // 클럽별 독립 회원 명단 DB 동기화 (`pingpong_v2.club_roster` · 대덕밸리는 `pingpong.players` 읽기 전용 fallback)
   useEffect(() => {
@@ -158,15 +200,11 @@ export function ClubLeagueBoard() {
       setRosterDbConnected(res.rosterDbConnected);
       if (res.members.length > 0) {
         setMembers(res.members);
-      } else if (clubSlug !== 'daedeok-valley') {
-        // 신규 타 동호회는 대덕밸리 명단과 섞이지 않도록 빈 명단(또는 해당 클럽 로컬 저장 명단) 유지
-        try {
-          const saved = localStorage.getItem(membersStorageKey(clubSlug));
-          if (!saved) setMembers([]);
-        } catch {
-          setMembers([]);
-        }
+      } else if (res.rosterDbConnected && clubSlug !== 'daedeok-valley') {
+        // DB 연결 시 신규 동호회에 등록된 회원이 없으면 빈 명단 유지 (오염 방지)
+        setMembers([]);
       }
+      setMembersHydrated(true);
     })();
     return () => {
       cancelled = true;
@@ -206,14 +244,16 @@ export function ClubLeagueBoard() {
   const [newMemberGrade, setNewMemberGrade] = useState('5부');
   const [showInactive, setShowInactive] = useState(false);
 
-  // 현재 진행 중인 조편성 & 스코어
+  // 현재 진행 중인 조편성 & 스코어 (신규 동호회는 빈 조편성으로 시작!)
   const [groups, setGroups] = useState<RawGroup[]>(() =>
-    buildBalancedClubGroups(
-      members.filter((m) => m.active).slice(0, 16),
-      4,
-      clubName,
-      'balanced'
-    )
+    clubSlug === 'daedeok-valley'
+      ? buildBalancedClubGroups(
+          members.filter((m) => m.active).slice(0, 16),
+          4,
+          clubName,
+          'balanced'
+        )
+      : []
   );
   const [groupScores, setGroupScores] = useState<Record<string, GroupMatchScore>>({});
   const [upperBracketScores, setUpperBracketScores] = useState<Record<string, GroupMatchScore>>({});
@@ -1626,7 +1666,35 @@ export function ClubLeagueBoard() {
               </div>
             </div>
 
-            {groupViewMode === 'matrix' ? (
+            {groups.length === 0 ? (
+              <div className="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-10 text-center space-y-3">
+                <div className="text-3xl">🏓</div>
+                <div className="text-base font-black text-slate-900">
+                  {clubName}의 첫 리그전을 시작해 보세요!
+                </div>
+                <p className="text-xs font-semibold text-slate-500 leading-relaxed">
+                  {members.length === 0
+                    ? '아직 등록된 회원이 없습니다. 임원 인증 후 상단 [회원·부수 관리] 또는 [출석·조편성]에서 우리 동호회 회원을 먼저 등록해 주세요.'
+                    : `등록된 회원 ${members.length}명이 있습니다. [출석·조편성] 탭에서 오늘 출석 회원을 체크하고 조편성을 진행해 주세요.`}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMemberModalOpen(true)}
+                    className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black"
+                  >
+                    👥 회원·부수 등록하기
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMainTab('setup')}
+                    className="h-9 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black"
+                  >
+                    출석 · 조편성으로 이동 →
+                  </button>
+                </div>
+              </div>
+            ) : groupViewMode === 'matrix' ? (
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
                 {groups.map((group) => (
                   <ClubRoundRobinMatrix
