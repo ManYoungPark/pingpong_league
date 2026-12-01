@@ -19,6 +19,11 @@ import {
 import { computeBoardAnalytics } from '../../core/engine/analyticsEngine';
 import type { DaejeonTournamentDataset, GroupMatchScore } from '../../core/tournamentEngine';
 import type { ClubMember } from '../../core/engine/clubLeagueEngine';
+import {
+  OpponentsChartCanvas,
+  RankingBarCanvas,
+  ScoreTrendCanvas,
+} from './ClubDashboardCharts';
 
 interface ClubAnalyticsDashboardProps {
   clubSlug: string;
@@ -100,367 +105,28 @@ interface CombinedMatchRow {
   isCoChampion: boolean;
 }
 
-/** 6각형 능력치 레이더 차트 (순수 SVG) */
-function HexRadarChart({
-  values,
-  labels,
-}: {
-  values: [number, number, number, number, number, number];
-  labels: [string, string, string, string, string, string];
-}) {
-  const cx = 145;
-  const cy = 118;
-  const R = 74;
-
-  const pt = (idx: number, ratio: number): [number, number] => {
-    const angle = (-90 + idx * 60) * (Math.PI / 180);
-    return [cx + Math.cos(angle) * R * ratio, cy + Math.sin(angle) * R * ratio];
-  };
-
-  const ringPolys = [0.25, 0.5, 0.75, 1].map((r) =>
-    Array.from({ length: 6 }, (_, i) => pt(i, r).join(',')).join(' ')
-  );
-  const dataPoly = values
-    .map((v, i) => pt(i, Math.max(0.08, Math.min(1, v / 100))).join(','))
-    .join(' ');
-
-  return (
-    <svg viewBox="0 0 290 236" className="w-full h-60 select-none">
-      {ringPolys.map((poly, idx) => (
-        <polygon
-          key={idx}
-          points={poly}
-          fill={idx === 3 ? '#f8fafc' : 'none'}
-          stroke="#cbd5e1"
-          strokeWidth={idx === 3 ? 1.4 : 0.9}
-          strokeDasharray={idx < 3 ? '3 2' : undefined}
-        />
-      ))}
-      {Array.from({ length: 6 }, (_, i) => {
-        const [x, y] = pt(i, 1);
-        return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="#cbd5e1" strokeWidth={0.9} />;
-      })}
-      <polygon
-        points={dataPoly}
-        fill="rgba(30, 64, 175, 0.2)"
-        stroke="#1e40af"
-        strokeWidth={2.2}
-        strokeLinejoin="round"
-      />
-      {values.map((v, i) => {
-        const [x, y] = pt(i, Math.max(0.08, Math.min(1, v / 100)));
-        return <circle key={i} cx={x} cy={y} r={3.5} fill="#1e40af" stroke="#fff" strokeWidth={1.5} />;
-      })}
-      {labels.map((lbl, i) => {
-        const [x, y] = pt(i, 1.24);
-        return (
-          <text
-            key={lbl}
-            x={x}
-            y={y}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            fontSize="10.5"
-            fontWeight="800"
-            fill="#334155"
-          >
-            {lbl} ({Math.round(values[i])})
-          </text>
-        );
-      })}
-    </svg>
-  );
-}
-
-/** index.html 명예의 전당 4종 세로 막대 차트 (딥블루 #1e40af · Y축 눈금 · 45° X축 이름 · 클릭 시 선수 선택!) */
-function VerticalRankingChart({
+/** index.html 명예의 전당 4종 카드 (Chart.js RankingBarCanvas 래퍼) */
+function RankingCard({
   title,
   sub,
   items,
   unit,
-  selectedName,
   onSelectPlayer,
 }: {
   title: string;
   sub?: string;
   items: { name: string; value: number }[];
   unit: string;
-  selectedName: string;
   onSelectPlayer: (name: string) => void;
 }) {
-  const top10 = items.slice(0, 10);
-  const rawMax = Math.max(...top10.map((i) => i.value), 1);
-  // 깔끔한 정수 Y축 눈금 계산
-  const step = rawMax <= 5 ? 1 : rawMax <= 10 ? 1 : rawMax <= 25 ? 5 : 10;
-  const maxY = Math.ceil(rawMax / step) * step;
-  const ticks: number[] = [];
-  for (let v = 0; v <= maxY; v += step) ticks.push(v);
-
-  const W = 280;
-  const H = 195;
-  const padL = 26;
-  const padR = 8;
-  const padT = 12;
-  const padB = 46;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const slotW = top10.length > 0 ? plotW / top10.length : plotW;
-  const barW = Math.min(18, Math.max(10, slotW * 0.64));
-
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col">
       <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-baseline gap-1.5">
         <h3 className="text-xs sm:text-[13px] font-black text-slate-900">{title}</h3>
         {sub && <span className="text-[10.5px] font-bold text-slate-400">{sub}</span>}
       </div>
-
-      {top10.length === 0 ? (
-        <div className="h-44 flex items-center justify-center text-xs font-bold text-slate-400">
-          아직 기록이 없습니다.
-        </div>
-      ) : (
-        <div className="px-2 py-2">
-          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-44 sm:h-48 select-none">
-            {/* Y축 가이드선 + 눈금 */}
-            {ticks.map((v) => {
-              const y = padT + plotH - (v / maxY) * plotH;
-              return (
-                <g key={v}>
-                  <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#eef2f6" strokeWidth={0.9} />
-                  <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9.5" fill="#64748b">
-                    {v}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* 세로 막대 + 45° 이름 라벨 */}
-            {top10.map((it, idx) => {
-              const cx = padL + slotW * idx + slotW / 2;
-              const bh = Math.max(2, (it.value / maxY) * plotH);
-              const y = padT + plotH - bh;
-              const isSel = it.name === selectedName;
-              return (
-                <g
-                  key={`${it.name}-${idx}`}
-                  onClick={() => onSelectPlayer(it.name)}
-                  className="cursor-pointer group"
-                >
-                  <rect
-                    x={cx - barW / 2}
-                    y={y}
-                    width={barW}
-                    height={bh}
-                    rx={3}
-                    fill={isSel ? '#2563eb' : '#1e40af'}
-                    opacity={isSel ? 1 : 0.92}
-                  >
-                    <title>{`${it.name}: ${it.value}${unit}`}</title>
-                  </rect>
-                  <text
-                    x={cx}
-                    y={padT + plotH + 10}
-                    textAnchor="end"
-                    fontSize="9.5"
-                    fontWeight={isSel ? '800' : '600'}
-                    fill={isSel ? '#1e40af' : '#475569'}
-                    transform={`rotate(-45 ${cx} ${padT + plotH + 10})`}
-                  >
-                    {it.name}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-      )}
+      <RankingBarCanvas items={items} unit={unit} onSelectPlayer={onSelectPlayer} />
     </div>
-  );
-}
-
-/** 대회별 점수 & 누적 추이 차트 (index.html 복합/꺾은선/막대 그대로!) */
-function ScoreTrendChart({
-  history,
-  mode,
-}: {
-  history: TourneyHistoryItem[];
-  mode: 'combo' | 'line' | 'bar';
-}) {
-  if (history.length === 0) {
-    return (
-      <div className="h-60 flex items-center justify-center text-xs font-bold text-slate-400">
-        대회 참가 이력이 없습니다.
-      </div>
-    );
-  }
-
-  const W = 440;
-  const H = 240;
-  const padL = 38;
-  const padR = 42;
-  const padT = 26;
-  const padB = 42;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-
-  const maxDay = Math.max(...history.map((h) => h.points), 9);
-  const maxCumRaw = Math.max(...history.map((h) => h.cumulativePoints), 20);
-  const maxCum = Math.ceil(maxCumRaw / 20) * 20;
-  const stepX = plotW / Math.max(history.length, 1);
-  const barW = Math.min(14, Math.max(4, stepX * 0.62));
-
-  const xOf = (i: number) => padL + stepX * i + stepX / 2;
-  const yDay = (v: number) => padT + plotH - (v / maxDay) * plotH;
-  const yCum = (v: number) => padT + plotH - (v / maxCum) * plotH;
-
-  const cumLinePoints = history.map((h, i) => `${xOf(i)},${yCum(h.cumulativePoints)}`).join(' ');
-  const dayLinePoints = history.map((h, i) => `${xOf(i)},${yDay(h.points)}`).join(' ');
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-60 select-none">
-      {/* 상단 범례 */}
-      <g transform={`translate(${W / 2 - 96}, 10)`}>
-        {mode !== 'bar' && (
-          <>
-            <circle cx={6} cy={0} r={3.5} fill="none" stroke="#1e40af" strokeWidth={1.8} />
-            <text x={14} y={3.5} fontSize="10" fontWeight="700" fill="#475569">
-              누적 승점
-            </text>
-          </>
-        )}
-        {mode !== 'line' && (
-          <>
-            <circle cx={88} cy={0} r={3.5} fill="#93b4ea" />
-            <text x={96} y={3.5} fontSize="10" fontWeight="700" fill="#475569">
-              대회별 획득 점수
-            </text>
-          </>
-        )}
-      </g>
-
-      {/* Y축 가이드선 + 좌/우 눈금 */}
-      {[0, 0.25, 0.5, 0.75, 1].map((r) => {
-        const y = padT + plotH * (1 - r);
-        return (
-          <g key={r}>
-            <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#eef2f6" strokeWidth={0.9} />
-            <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9" fill="#64748b">
-              {Math.round(maxDay * r)}
-            </text>
-            {mode !== 'bar' && (
-              <text x={W - padR + 5} y={y + 3} textAnchor="start" fontSize="9" fill="#64748b">
-                {Math.round(maxCum * r)}
-              </text>
-            )}
-          </g>
-        );
-      })}
-
-      {/* 좌·우 축 세로 라벨 */}
-      <text
-        x={10}
-        y={padT + plotH / 2}
-        textAnchor="middle"
-        fontSize="9"
-        fontWeight="700"
-        fill="#64748b"
-        transform={`rotate(-90 10 ${padT + plotH / 2})`}
-      >
-        대회 획득 점수
-      </text>
-      {mode !== 'bar' && (
-        <text
-          x={W - 9}
-          y={padT + plotH / 2}
-          textAnchor="middle"
-          fontSize="9"
-          fontWeight="700"
-          fill="#64748b"
-          transform={`rotate(90 ${W - 9} ${padT + plotH / 2})`}
-        >
-          누적 승점
-        </text>
-      )}
-
-      {/* 대회별 획득 점수 막대 */}
-      {(mode === 'combo' || mode === 'bar') &&
-        history.map((h, i) => {
-          const x = xOf(i) - barW / 2;
-          const y = yDay(h.points);
-          const bh = padT + plotH - y;
-          return (
-            <rect
-              key={`b-${h.slug}-${i}`}
-              x={x}
-              y={y}
-              width={barW}
-              height={Math.max(2, bh)}
-              rx={2}
-              fill="#93b4ea"
-            >
-              <title>{`${h.date} · +${h.points}점 (${h.detail}) · 누적 ${h.cumulativePoints}점`}</title>
-            </rect>
-          );
-        })}
-
-      {/* 누적 승점 꺾은선 */}
-      {(mode === 'combo' || mode === 'line') && (
-        <>
-          <polyline
-            fill="none"
-            stroke="#1e40af"
-            strokeWidth={2}
-            strokeLinejoin="round"
-            points={cumLinePoints}
-          />
-          {history.map((h, i) => (
-            <circle
-              key={`c-${h.slug}-${i}`}
-              cx={xOf(i)}
-              cy={yCum(h.cumulativePoints)}
-              r={2.8}
-              fill="#1e40af"
-              stroke="#fff"
-              strokeWidth={1}
-            >
-              <title>{`${h.date} · 누적 ${h.cumulativePoints}점 (+${h.points}점, ${h.dayWin}승${h.dayLose}패)`}</title>
-            </circle>
-          ))}
-        </>
-      )}
-
-      {mode === 'line' && (
-        <polyline
-          fill="none"
-          stroke="#10b981"
-          strokeWidth={1.5}
-          strokeDasharray="3 2"
-          points={dayLinePoints}
-        />
-      )}
-
-      {/* X축 날짜 라벨 (45° 기울임) */}
-      {history.map((h, i) => {
-        const showEvery = Math.max(1, Math.ceil(history.length / 10));
-        if (i % showEvery !== 0 && i !== history.length - 1) return null;
-        const x = xOf(i);
-        const y = padT + plotH + 12;
-        return (
-          <text
-            key={`x-${h.slug}-${i}`}
-            x={x}
-            y={y}
-            textAnchor="end"
-            fontSize="8.5"
-            fontWeight="600"
-            fill="#64748b"
-            transform={`rotate(-45 ${x} ${y})`}
-          >
-            {h.date.slice(5)}
-          </text>
-        );
-      })}
-    </svg>
   );
 }
 
@@ -485,7 +151,9 @@ export function ClubAnalyticsDashboard({
   const [mobileListOpen, setMobileListOpen] = useState<boolean>(false);
 
   const [scoreChartType, setScoreChartType] = useState<'combo' | 'line' | 'bar' | 'radar'>('combo');
-  const [oppChartType, setOppChartType] = useState<'stackedBar' | 'winRateBar'>('stackedBar');
+  const [oppChartType, setOppChartType] = useState<
+    'stackedBar' | 'winRateBar' | 'doughnut' | 'polarArea' | 'bubble'
+  >('stackedBar');
   const [oppFilter, setOppFilter] = useState('');
   const [expandedOppName, setExpandedOppName] = useState<string | null>(null);
 
@@ -922,28 +590,6 @@ export function ClubAnalyticsDashboard({
     return { mostPlayed, mostCoAttend, strongest, weakest };
   }, [selectedPlayer]);
 
-  const radarValues = useMemo<[number, number, number, number, number, number]>(() => {
-    if (!selectedPlayer) return [0, 0, 0, 0, 0, 0];
-    const maxAttend = Math.max(...players.map((p) => p.attendCount), 1);
-    const maxPlayed = Math.max(...players.map((p) => p.played), 1);
-    const maxTitleScore = Math.max(
-      ...players.map((p) => p.upperWins * 5 + p.upperRunners * 3 + p.lowerWins * 3),
-      1
-    );
-    const myTitleScore =
-      selectedPlayer.upperWins * 5 + selectedPlayer.upperRunners * 3 + selectedPlayer.lowerWins * 3;
-    const maxPts = Math.max(...players.map((p) => p.totalPoints), 1);
-
-    return [
-      selectedPlayer.winRate,
-      selectedPlayer.setWinRate,
-      Math.round((selectedPlayer.attendCount / maxAttend) * 100),
-      Math.round((selectedPlayer.played / maxPlayed) * 100),
-      Math.round((myTitleScore / maxTitleScore) * 100),
-      Math.round((selectedPlayer.totalPoints / maxPts) * 100),
-    ];
-  }, [selectedPlayer, players]);
-
   const selectedOpponents = useMemo(() => {
     if (!selectedPlayer) return [];
     const q = oppFilter.trim().toLowerCase();
@@ -990,9 +636,6 @@ export function ClubAnalyticsDashboard({
     await refreshDb();
     setSettling(false);
   };
-
-  const maxOppPlayed = Math.max(...top12Opponents.map((x) => x.played), 5);
-  const oppAxisMax = Math.ceil(maxOppPlayed / 5) * 5;
 
   return (
     <div className="space-y-4">
@@ -1076,36 +719,32 @@ export function ClubAnalyticsDashboard({
       </div>
 
       {/* ================================================================= */}
-      {/* 3. 종합 랭킹 4종 (PC/아이패드 가로 4열 1줄 · 딥블루 막대 — index.html 동일!) */}
+      {/* 3. 종합 랭킹 4종 (PC/아이패드 가로 4열 1줄 · Chart.js — index.html 동일!) */}
       {/* ================================================================= */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <VerticalRankingChart
+        <RankingCard
           title="최다 우승"
           sub="상위부·전체"
           items={rankUpperWins}
           unit="회"
-          selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
-        <VerticalRankingChart
+        <RankingCard
           title="최다 출석"
           items={rankAttend}
           unit="회"
-          selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
-        <VerticalRankingChart
+        <RankingCard
           title="하위부 최다 우승"
           items={rankLowerWins}
           unit="회"
-          selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
-        <VerticalRankingChart
+        <RankingCard
           title="하위부 최다 준우승"
           items={rankLowerRunners}
           unit="회"
-          selectedName={selectedPlayer?.name || ''}
           onSelectPlayer={selectPlayer}
         />
       </div>
@@ -1426,11 +1065,11 @@ export function ClubAnalyticsDashboard({
                 )}
               </div>
 
-              {/* 2) 차트 2종 나란히 */}
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-                {/* 좌: 대회별 점수와 누적 추이 + 6각 능력치 */}
-                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                  <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              {/* 2) 차트 2종 나란히 (Chart.js · 양쪽 카드 높이 100% 동일!) */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
+                {/* 좌: 대회별 점수와 누적 추이 (복합 · 꺾은선 · 막대 · 6각 능력치) */}
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col">
+                  <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 min-h-[46px]">
                     <h5 className="text-xs sm:text-[13px] font-black text-slate-900">
                       대회별 점수와 누적 추이
                     </h5>
@@ -1447,7 +1086,7 @@ export function ClubAnalyticsDashboard({
                           key={k}
                           type="button"
                           onClick={() => setScoreChartType(k)}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-black transition ${
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-black transition ${
                             scoreChartType === k
                               ? 'bg-white text-blue-700 shadow-2xs'
                               : 'text-slate-500 hover:text-slate-800'
@@ -1458,133 +1097,77 @@ export function ClubAnalyticsDashboard({
                       ))}
                     </div>
                   </div>
-                  <div className="p-2.5">
-                    {scoreChartType === 'radar' ? (
-                      <HexRadarChart
-                        values={radarValues}
-                        labels={['경기승률', '세트득실', '출석률', '활동량', '입상력', '종합점수']}
-                      />
-                    ) : (
-                      <ScoreTrendChart history={selectedPlayer.tourneyHistory} mode={scoreChartType} />
-                    )}
+                  <div className="p-3 flex-1 flex flex-col justify-between">
+                    <ScoreTrendCanvas
+                      history={selectedPlayer.tourneyHistory}
+                      mode={scoreChartType}
+                      radarProfile={{
+                        name: selectedPlayer.name,
+                        attendCount: selectedPlayer.attendCount,
+                        totalTourneys: totalLeagues,
+                        played: selectedPlayer.played,
+                        wins: selectedPlayer.wins,
+                        setsWon: selectedPlayer.setsWon,
+                        setsLost: selectedPlayer.setsLost,
+                        bracketPlayed: selectedPlayer.bracketPlayed,
+                        bracketWins: selectedPlayer.bracketWins,
+                        totalPoints: selectedPlayer.totalPoints,
+                        podiumCount:
+                          selectedPlayer.upperWins +
+                          selectedPlayer.upperRunners +
+                          selectedPlayer.upperSemis +
+                          selectedPlayer.lowerWins +
+                          selectedPlayer.lowerRunners,
+                      }}
+                    />
+                    <p className="text-[10.5px] font-semibold text-slate-400 text-center mt-2">
+                      그래프에 마우스를 올리면 당일 획득 내역과 승패가 표시됩니다.
+                    </p>
                   </div>
                 </div>
 
-                {/* 우: 주요 상대별 전적 (파랑 승리 + 빨강 패배 스택 바 + 눈금 축) */}
-                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                  <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                {/* 우: 주요 상대별 전적 (승·패 · 승률 · 도넛 · 폴라 · 버블 5종!) */}
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col">
+                  <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 min-h-[46px]">
                     <h5 className="text-xs sm:text-[13px] font-black text-slate-900">
                       주요 상대별 전적
                     </h5>
                     <div className="inline-flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setOppChartType('stackedBar')}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                          oppChartType === 'stackedBar'
-                            ? 'bg-white text-blue-700 shadow-2xs'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        승·패
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setOppChartType('winRateBar')}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                          oppChartType === 'winRateBar'
-                            ? 'bg-white text-blue-700 shadow-2xs'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        승률
-                      </button>
+                      {(
+                        [
+                          ['stackedBar', '승·패'],
+                          ['winRateBar', '승률'],
+                          ['doughnut', '도넛'],
+                          ['polarArea', '폴라'],
+                          ['bubble', '버블'],
+                        ] as const
+                      ).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setOppChartType(k)}
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-black transition ${
+                            oppChartType === k
+                              ? 'bg-white text-blue-700 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
                     </div>
                   </div>
-
-                  <div className="p-3">
-                    {/* 범례 */}
-                    <div className="flex items-center justify-center gap-4 text-[10.5px] font-bold text-slate-500 mb-2.5">
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-2.5 h-2.5 rounded-full bg-blue-700 inline-block" /> 승리 (승)
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" /> 패배 (패)
-                      </span>
-                    </div>
-
-                    {top12Opponents.length === 0 ? (
-                      <div className="h-48 flex items-center justify-center text-xs font-bold text-slate-400">
-                        맞대결 기록이 없습니다.
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {top12Opponents.map((o) => {
-                          const wr = o.played > 0 ? Math.round((o.wins / o.played) * 100) : 0;
-                          const winPct =
-                            oppChartType === 'winRateBar'
-                              ? wr
-                              : Math.round((o.wins / oppAxisMax) * 100);
-                          const losePct =
-                            oppChartType === 'winRateBar'
-                              ? 100 - wr
-                              : Math.round((o.losses / oppAxisMax) * 100);
-                          return (
-                            <button
-                              key={o.oppName}
-                              type="button"
-                              onClick={() =>
-                                setExpandedOppName((prev) => (prev === o.oppName ? null : o.oppName))
-                              }
-                              className="w-full flex items-center gap-2 text-left text-[11px] hover:bg-slate-50 rounded px-1 py-0.5 transition"
-                              title={`${o.oppName}: ${o.wins}승 ${o.losses}패 (${wr}%) — 클릭 시 맞대결 기록 보기`}
-                            >
-                              <span className="w-12 text-right font-bold text-slate-700 truncate shrink-0">
-                                {o.oppName}
-                              </span>
-                              <div className="flex-1 h-3.5 bg-slate-50 rounded-sm overflow-hidden flex border border-slate-100">
-                                {winPct > 0 && (
-                                  <div
-                                    className="bg-blue-700 h-full transition-all"
-                                    style={{ width: `${winPct}%` }}
-                                  />
-                                )}
-                                {losePct > 0 && (
-                                  <div
-                                    className="bg-red-600 h-full transition-all"
-                                    style={{ width: `${losePct}%` }}
-                                  />
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })}
-
-                        {/* 하단 X축 눈금 */}
-                        <div className="flex items-center gap-2 pt-1 text-[9.5px] font-bold text-slate-400">
-                          <span className="w-12 shrink-0" />
-                          <div className="flex-1 flex justify-between border-t border-slate-200 pt-1">
-                            {oppChartType === 'winRateBar' ? (
-                              <>
-                                <span>0%</span>
-                                <span>50%</span>
-                                <span>100%</span>
-                              </>
-                            ) : (
-                              <>
-                                <span>0</span>
-                                <span>{Math.round(oppAxisMax / 3)}</span>
-                                <span>{Math.round((oppAxisMax * 2) / 3)}</span>
-                                <span>{oppAxisMax}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        <p className="text-[10px] font-semibold text-slate-400 text-center pt-0.5">
-                          맞대결이 많은 상위 12명 기준 · 막대를 누르면 맞대결 기록이 표시됩니다.
-                        </p>
-                      </div>
-                    )}
+                  <div className="p-3 flex-1 flex flex-col justify-between">
+                    <OpponentsChartCanvas
+                      opponents={top12Opponents}
+                      mode={oppChartType}
+                      onSelectOpponent={(oppName) =>
+                        setExpandedOppName((prev) => (prev === oppName ? null : oppName))
+                      }
+                    />
+                    <p className="text-[10.5px] font-semibold text-slate-400 text-center mt-2">
+                      맞대결이 많은 상위 12명 기준 · 막대나 항목을 누르면 맞대결 기록이 표시됩니다.
+                    </p>
                   </div>
                 </div>
               </div>
