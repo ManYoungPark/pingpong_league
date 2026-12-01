@@ -784,7 +784,7 @@ export function TournamentBoard() {
 
               {/* 🏠 동호회 전용 리그전 (대덕밸리 등 동호회 자체 부수·상/하위부 본선) */}
               <Link
-                to="/club/daedeok-valley"
+                to="/clubs"
                 className="inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black px-3 py-2 rounded-lg transition shadow-sm"
                 title="동호회 전용 리그전 (자체 부수 · 출석 체크 · 부수 균등 조편성 · 상/하위부 본선)"
               >

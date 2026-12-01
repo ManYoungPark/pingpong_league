@@ -66,6 +66,10 @@ import {
   upsertClubRosterMember,
 } from '../../core/clubRosterRepository';
 import {
+  getClubBySlug,
+  type ClubDirectoryEntry,
+} from '../../core/clubDirectoryRepository';
+import {
   connectLiveRoom,
   loadLocalScores,
   saveLocalScores,
@@ -85,8 +89,10 @@ import { HwatuDrawModal, type HwatuDrawSession } from '../../components/club/Hwa
 import { ClubHistoryArchive } from '../../components/club/ClubHistoryArchive';
 import { ClubShareQrModal } from '../../components/club/ClubShareQrModal';
 
-const CLUB_PIN = '1111';
-const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
+const DEFAULT_CLUB_PIN = '1111';
+function officerStorageKey(clubSlug: string) {
+  return `pingpong_v2_club_officer_${clubSlug}`;
+}
 
 const KNOWN_CLUB_NAMES: Record<string, string> = {
   'daedeok-valley': '대덕밸리 탁구동호회',
@@ -101,7 +107,19 @@ function membersStorageKey(clubSlug: string) {
 export function ClubLeagueBoard() {
   const { clubSlug: rawSlug } = useParams();
   const clubSlug = (rawSlug || 'daedeok-valley').trim();
-  const clubName = KNOWN_CLUB_NAMES[clubSlug] || `${clubSlug} 동호회`;
+  const [clubInfo, setClubInfo] = useState<ClubDirectoryEntry | null>(null);
+  const clubName = clubInfo?.name || KNOWN_CLUB_NAMES[clubSlug] || `${clubSlug} 동호회`;
+  const effectiveClubPin = clubInfo?.officer_pin || DEFAULT_CLUB_PIN;
+
+  useEffect(() => {
+    let cancelled = false;
+    void getClubBySlug(clubSlug).then((res) => {
+      if (!cancelled) setClubInfo(res.club);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [clubSlug]);
 
   const [matchDate, setMatchDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [leagueTitle, setLeagueTitle] = useState<string>(() => {
@@ -155,15 +173,23 @@ export function ClubLeagueBoard() {
     };
   }, [clubSlug]);
 
-  // 임원(회장·부회장·경기이사) 인증 상태
+  // 임원(회장·부회장·경기이사) 인증 상태 — 클럽별 독립 세션 유지!
   const [officerRole, setOfficerRole] = useState<ClubOfficerRole | null>(() => {
     try {
-      const saved = localStorage.getItem(CLUB_OFFICER_KEY) as ClubOfficerRole | null;
+      const saved = localStorage.getItem(officerStorageKey(clubSlug)) as ClubOfficerRole | null;
       return saved === '회장' || saved === '부회장' || saved === '경기이사' ? saved : null;
     } catch {
       return null;
     }
   });
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(officerStorageKey(clubSlug)) as ClubOfficerRole | null;
+      setOfficerRole(saved === '회장' || saved === '부회장' || saved === '경기이사' ? saved : null);
+    } catch {
+      setOfficerRole(null);
+    }
+  }, [clubSlug]);
   const isOfficer = officerRole !== null;
 
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -681,26 +707,26 @@ export function ClubLeagueBoard() {
     return false;
   };
 
-  // 임원 PIN 인증
+  // 임원 PIN 인증 (동호회별 전용 PIN 검증!)
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === CLUB_PIN) {
+    if (pinInput.trim() === effectiveClubPin) {
       setOfficerRole(pinRolePick);
       try {
-        localStorage.setItem(CLUB_OFFICER_KEY, pinRolePick);
+        localStorage.setItem(officerStorageKey(clubSlug), pinRolePick);
       } catch {
         // ignore
       }
       setPinModalOpen(false);
       setPinInput('');
       setPinError('');
-      flash(`🔓 ${pinRolePick} 모드로 전환되었습니다.`);
+      flash(`🔓 ${clubName} ${pinRolePick} 모드로 전환되었습니다.`);
       if (pendingModalRef.current) {
         setScoreModal(pendingModalRef.current);
         pendingModalRef.current = null;
       }
     } else {
-      setPinError('임원 PIN 번호가 일치하지 않습니다. (테스트 PIN: 1111)');
+      setPinError(`${clubName} 임원 PIN 번호가 일치하지 않습니다.`);
     }
   };
 
@@ -708,7 +734,7 @@ export function ClubLeagueBoard() {
     setOfficerRole(null);
     setEditingGroupNos(new Set());
     try {
-      localStorage.removeItem(CLUB_OFFICER_KEY);
+      localStorage.removeItem(officerStorageKey(clubSlug));
     } catch {
       // ignore
     }
@@ -1102,6 +1128,43 @@ export function ClubLeagueBoard() {
     });
   }, [members, showInactive, memberSort]);
 
+  // 미승인(승인 대기 · 반려 · 정지) 동호회 접근 차단 안내
+  if (clubInfo && clubInfo.status !== 'active') {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl border-2 border-amber-300 shadow-lg p-7 max-w-md w-full text-center space-y-4">
+          <div className="text-3xl">{clubInfo.status === 'pending' ? '⏳' : '🔒'}</div>
+          <h1 className="text-lg font-black text-slate-900">
+            {clubInfo.name} —{' '}
+            {clubInfo.status === 'pending'
+              ? '관리자 승인 대기 중입니다'
+              : clubInfo.status === 'rejected'
+              ? '가입 신청이 반려되었습니다'
+              : '운영이 일시 정지되었습니다'}
+          </h1>
+          <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+            최고 관리자가 승인하면 즉시 이 주소(<code>#/club/{clubSlug}</code>)에서 동호회 리그전
+            시스템을 사용하실 수 있습니다.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2 pt-2">
+            <Link
+              to="/clubs"
+              className="h-10 px-5 rounded-xl bg-slate-900 text-white text-xs font-black inline-flex items-center"
+            >
+              동호회 포털로 돌아가기
+            </Link>
+            <Link
+              to="/super-admin"
+              className="h-10 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-black inline-flex items-center"
+            >
+              관리자 승인 콘솔
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 pb-16">
       {/* Header (모바일 2줄 컴팩트 · 아이패드/PC 1줄) */}
@@ -1109,12 +1172,12 @@ export function ClubLeagueBoard() {
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Link
-              to="/"
+              to="/clubs"
               className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 shrink-0"
-              title="오픈대회 보드로 돌아가기"
+              title="전국 동호회 목록 및 가입 신청"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">오픈대회</span>
+              <span className="hidden sm:inline">동호회 목록</span>
             </Link>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
@@ -2016,7 +2079,10 @@ export function ClubLeagueBoard() {
               </button>
             </div>
             <p className="text-xs font-semibold text-slate-500">
-              {clubName} <b>회장 · 부회장 · 경기이사</b>만 회원/조편성/점수를 수정할 수 있습니다. (테스트 PIN: <b>1111</b>)
+              {clubName} <b>회장 · 부회장 · 경기이사</b>만 회원/조편성/점수를 수정할 수 있습니다.
+              {clubSlug === 'daedeok-valley' && (
+                <> (기본 PIN: <b>1111</b>)</>
+              )}
             </p>
             <div className="grid grid-cols-3 gap-1.5">
               {(['회장', '부회장', '경기이사'] as const).map((role) => (
