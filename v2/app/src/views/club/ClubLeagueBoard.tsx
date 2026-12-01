@@ -384,6 +384,7 @@ export function ClubLeagueBoard() {
         matchDate,
         location: clubName,
         tournamentType: 'club_league',
+        clubSlug,
       });
       await clearBoardScoresInDb(boardSlug);
       await upsertBulkScoresToDb(
@@ -739,6 +740,7 @@ export function ClubLeagueBoard() {
       matchDate,
       location: clubName,
       tournamentType: 'club_league',
+      clubSlug,
     });
     if (saved.ok) {
       boardEnsuredRef.current.add(boardSlug);
@@ -893,6 +895,7 @@ export function ClubLeagueBoard() {
         matchDate,
         location: clubName,
         tournamentType: 'club_league',
+        clubSlug,
       });
       boardEnsuredRef.current.add(boardSlug);
     }

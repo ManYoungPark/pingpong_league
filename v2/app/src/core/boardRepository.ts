@@ -178,28 +178,38 @@ export async function saveBoardToDb(params: {
   matchDate?: string;
   location?: string;
   tournamentType?: 'club_league' | 'open_tournament';
+  clubSlug?: string;
 }): Promise<{ ok: boolean; slug: string; error?: string }> {
-  const { slug, dataset, matchDate, location, tournamentType } = params;
+  const { slug, dataset, matchDate, location, tournamentType, clubSlug } = params;
   const entriesCount = dataset.divisions.reduce(
     (sum, d) => sum + d.groups.reduce((gs, g) => gs + g.entries.length, 0),
     0
   );
 
+  const baseRow = {
+    slug,
+    title: dataset.tournamentTitle,
+    match_date: matchDate || new Date().toISOString().slice(0, 10),
+    location: location || '',
+    tournament_type: tournamentType || 'open_tournament',
+    club_slug: clubSlug || null,
+    status: 'live' as const,
+    divisions_count: dataset.divisions.length,
+    entries_count: entriesCount,
+    dataset_json: dataset,
+  };
+
   try {
-    const { error } = await sbV2.from('live_boards').upsert(
-      {
-        slug,
-        title: dataset.tournamentTitle,
-        match_date: matchDate || new Date().toISOString().slice(0, 10),
-        location: location || '',
-        tournament_type: tournamentType || 'open_tournament',
-        status: 'live',
-        divisions_count: dataset.divisions.length,
-        entries_count: entriesCount,
-        dataset_json: dataset,
-      },
-      { onConflict: 'slug' }
-    );
+    const { error } = await sbV2.from('live_boards').upsert(baseRow, { onConflict: 'slug' });
+
+    if (error && clubSlug && error.code === '23503') {
+      // club_directory 미등록 테스트 슬러그 예외 방어
+      const { error: retryErr } = await sbV2
+        .from('live_boards')
+        .upsert({ ...baseRow, club_slug: null }, { onConflict: 'slug' });
+      if (retryErr) return { ok: false, slug, error: retryErr.message };
+      return { ok: true, slug };
+    }
 
     if (error) return { ok: false, slug, error: error.message };
     return { ok: true, slug };
