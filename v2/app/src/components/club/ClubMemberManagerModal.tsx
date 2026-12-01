@@ -3,8 +3,20 @@
 // 기존 index.html / supabase_live.js의 [👥 회원·부수 관리] 모달 100% 계승 + 멀티 동호회(club_slug) 격리
 
 import { useMemo, useState } from 'react';
-import { X, Users, Plus, Search, Pause, Play, Trash2, Database, HardDrive } from 'lucide-react';
+import { X, Users, Plus, Search, Pause, Play, Trash2, Database, HardDrive, AlertTriangle } from 'lucide-react';
 import { CLUB_GRADE_OPTIONS, type ClubMember } from '../../core/engine/clubLeagueEngine';
+
+/** 동명이인 등록 시 중복되지 않는 구분자 추천 (예: 김진수 -> 김진수B -> 김진수C ...) */
+function suggestDisambiguatedName(baseName: string, existingNames: Set<string>): string {
+  const letters = 'BCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (const ch of letters) {
+    const candidate = `${baseName}${ch}`;
+    if (!existingNames.has(candidate)) return candidate;
+  }
+  let n = 2;
+  while (existingNames.has(`${baseName}${n}`)) n += 1;
+  return `${baseName}${n}`;
+}
 
 interface ClubMemberManagerModalProps {
   open: boolean;
@@ -38,7 +50,7 @@ export function ClubMemberManagerModal({
   const [newGrade, setNewGrade] = useState('5부');
   const [searchQ, setSearchQ] = useState('');
 
-  const { activeList, inactiveList, filtered } = useMemo(() => {
+  const { activeList, inactiveList, filtered, existingNames } = useMemo(() => {
     const sorted = [...members].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
     const active = sorted.filter((m) => m.active);
     const inactive = sorted.filter((m) => !m.active);
@@ -48,20 +60,27 @@ export function ClubMemberManagerModal({
       activeList: active,
       inactiveList: inactive,
       filtered: q ? base.filter((m) => m.name.toLowerCase().includes(q)) : base,
+      existingNames: new Set(members.map((m) => m.name)),
     };
   }, [members, tab, searchQ]);
+
+  const trimmedNewName = newName.trim();
+  const duplicateMember = useMemo(
+    () => (trimmedNewName ? members.find((m) => m.name === trimmedNewName) ?? null : null),
+    [members, trimmedNewName]
+  );
+  const suggestedName = useMemo(
+    () => (duplicateMember ? suggestDisambiguatedName(trimmedNewName, existingNames) : ''),
+    [duplicateMember, trimmedNewName, existingNames]
+  );
 
   if (!open) return null;
 
   const handleSubmitAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    const nm = newName.trim();
-    if (!nm) return;
-    if (members.some((m) => m.name === nm)) {
-      alert(`'${nm}' 회원이 이미 등록되어 있습니다.`);
-      return;
-    }
-    onAddMember(nm, newGrade);
+    if (!trimmedNewName) return;
+    if (duplicateMember) return;
+    onAddMember(trimmedNewName, newGrade);
     setNewName('');
   };
 
@@ -137,50 +156,88 @@ export function ClubMemberManagerModal({
         </div>
 
         {/* 신규 회원 추가 + 검색 바 */}
-        <div className="px-5 py-3 bg-white border-b border-slate-200 flex flex-wrap items-center gap-2">
-          {isOfficer ? (
-            <form onSubmit={handleSubmitAdd} className="flex flex-wrap items-center gap-1.5 flex-1">
+        <div className="px-5 py-3 bg-white border-b border-slate-200 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isOfficer ? (
+              <form onSubmit={handleSubmitAdd} className="flex flex-wrap items-center gap-1.5 flex-1">
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="신규 회원 이름 입력 (동명이인은 예: 김진수B)"
+                  className={`h-9 px-3 rounded-lg border text-xs font-bold flex-1 min-w-[140px] outline-none transition ${
+                    duplicateMember
+                      ? 'border-amber-400 bg-amber-50/50 focus:border-amber-500'
+                      : 'border-slate-300 focus:border-indigo-600'
+                  }`}
+                />
+                <select
+                  value={newGrade}
+                  onChange={(e) => setNewGrade(e.target.value)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs font-extrabold bg-white"
+                >
+                  {CLUB_GRADE_OPTIONS.map((g) => (
+                    <option key={g.label} value={g.label}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={!trimmedNewName || Boolean(duplicateMember)}
+                  className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-black inline-flex items-center gap-1 shrink-0 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" /> 회원 추가
+                </button>
+              </form>
+            ) : (
+              <div className="text-xs font-bold text-amber-700 flex-1">
+                🔒 임원(회장·부회장·경기이사) 인증 후 회원을 추가·수정할 수 있습니다.
+              </div>
+            )}
+
+            <div className="relative w-full sm:w-44">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="신규 회원 이름 입력"
-                className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-bold flex-1 min-w-[130px] outline-none focus:border-indigo-600"
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="이름 검색..."
+                className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-300 text-xs font-bold outline-none focus:border-indigo-600"
               />
-              <select
-                value={newGrade}
-                onChange={(e) => setNewGrade(e.target.value)}
-                className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs font-extrabold bg-white"
-              >
-                {CLUB_GRADE_OPTIONS.map((g) => (
-                  <option key={g.label} value={g.label}>
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1 shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" /> 회원 추가
-              </button>
-            </form>
-          ) : (
-            <div className="text-xs font-bold text-amber-700 flex-1">
-              🔒 임원(회장·부회장·경기이사) 인증 후 회원을 추가·수정할 수 있습니다.
+            </div>
+          </div>
+
+          {isOfficer && duplicateMember && (
+            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 text-amber-900 font-bold">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>
+                  이미 <strong>{duplicateMember.name}</strong> ({duplicateMember.grade}
+                  {duplicateMember.active ? '' : ' · 쉬는 회원'}) 회원이 있습니다. 동명이인은 구분자(예: <strong>{suggestedName}</strong>, {trimmedNewName}(82))를 붙여 등록해 주세요.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddMember(suggestedName, newGrade);
+                    setNewName('');
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black transition"
+                >
+                  ✨ {suggestedName}({newGrade}) 바로 추가
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewName(suggestedName)}
+                  className="h-7 px-2 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition"
+                >
+                  이름 수정
+                </button>
+              </div>
             </div>
           )}
-
-          <div className="relative w-full sm:w-44">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="이름 검색..."
-              className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-300 text-xs font-bold outline-none focus:border-indigo-600"
-            />
-          </div>
         </div>
 
         {/* 회원 카드 그리드 */}
