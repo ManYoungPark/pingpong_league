@@ -623,3 +623,104 @@ export async function loadClubCumulativeStats(clubSlug: string): Promise<ClubCum
     return { connected: false, leagueCount: 0, placements: [], playerRows: [], h2hRows: [] };
   }
 }
+
+export interface ClubHistoryListItem {
+  slug: string;
+  title: string;
+  match_date: string;
+  entries_count: number;
+  status: string;
+}
+
+export interface ClubHistoryDetail {
+  slug: string;
+  title: string;
+  match_date: string;
+  entries_count: number;
+  dataset: DaejeonTournamentDataset;
+  placements: Array<{
+    div_id: string;
+    div_title: string;
+    entry_name: string;
+    placement: string;
+    medal_points: number;
+  }>;
+  h2hRows: Array<{
+    kind: 'group' | 'bracket';
+    match_key: string;
+    round_label: string;
+    p1_name: string;
+    p2_name: string;
+    s1: number;
+    s2: number;
+    winner_name: string;
+    is_co_champion: boolean;
+  }>;
+}
+
+/** 특정 동호회 역대 기록실 목록 조회 (최신순, 경기 기록이 있는 완료 회차 우선) */
+export async function listClubHistoryBoards(clubSlug: string): Promise<{
+  connected: boolean;
+  items: ClubHistoryListItem[];
+}> {
+  const prefix = `club-${clubSlug}-%`;
+  try {
+    const { data, error } = await sbV2
+      .from('live_boards')
+      .select('slug, title, match_date, entries_count, status')
+      .like('slug', prefix)
+      .order('match_date', { ascending: false })
+      .order('slug', { ascending: false })
+      .limit(200);
+    if (error || !Array.isArray(data)) return { connected: false, items: [] };
+    return {
+      connected: true,
+      items: (data as ClubHistoryListItem[]).filter((x) => (x.entries_count || 0) >= 2),
+    };
+  } catch {
+    return { connected: false, items: [] };
+  }
+}
+
+/** 특정 과거 회차 1건의 조편성 · 입상 · 예선/본선 경기 전체 조회 */
+export async function loadClubHistoryDetail(slug: string): Promise<ClubHistoryDetail | null> {
+  try {
+    const [bRes, pRes, hRes] = await Promise.all([
+      sbV2
+        .from('live_boards')
+        .select('slug, title, match_date, entries_count, dataset_json')
+        .eq('slug', slug)
+        .maybeSingle(),
+      sbV2
+        .from('board_placements')
+        .select('div_id, div_title, entry_name, placement, medal_points')
+        .eq('board_slug', slug),
+      sbV2
+        .from('head_to_head_logs')
+        .select('kind, match_key, round_label, p1_name, p2_name, s1, s2, winner_name, is_co_champion')
+        .eq('board_slug', slug)
+        .limit(1000),
+    ]);
+
+    if (bRes.error || !bRes.data) return null;
+    const row = bRes.data as {
+      slug: string;
+      title: string;
+      match_date: string;
+      entries_count: number;
+      dataset_json: DaejeonTournamentDataset;
+    };
+
+    return {
+      slug: row.slug,
+      title: row.title,
+      match_date: row.match_date,
+      entries_count: row.entries_count,
+      dataset: row.dataset_json,
+      placements: (pRes.data || []) as ClubHistoryDetail['placements'],
+      h2hRows: (hRes.data || []) as ClubHistoryDetail['h2hRows'],
+    };
+  } catch {
+    return null;
+  }
+}

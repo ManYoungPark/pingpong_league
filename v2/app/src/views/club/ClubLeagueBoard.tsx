@@ -27,6 +27,8 @@ import {
   Check,
   X,
   UserCheck,
+  BookOpen,
+  QrCode,
 } from 'lucide-react';
 import {
   buildBalancedClubGroups,
@@ -80,6 +82,8 @@ import { ClubAnalyticsDashboard } from '../../components/club/ClubAnalyticsDashb
 import { ClubRoundRobinMatrix } from '../../components/club/ClubRoundRobinMatrix';
 import { ClubMemberManagerModal } from '../../components/club/ClubMemberManagerModal';
 import { HwatuDrawModal, type HwatuDrawSession } from '../../components/club/HwatuDrawModal';
+import { ClubHistoryArchive } from '../../components/club/ClubHistoryArchive';
+import { ClubShareQrModal } from '../../components/club/ClubShareQrModal';
 
 const CLUB_PIN = '1111';
 const CLUB_OFFICER_KEY = 'pingpong_v2_club_officer';
@@ -194,12 +198,13 @@ export function ClubLeagueBoard() {
   >({});
 
   // UI 탭 & 모달 상태
-  const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'dashboard'>('group');
+  const [mainTab, setMainTab] = useState<'setup' | 'group' | 'bracket' | 'history' | 'dashboard'>('group');
   const [showInlineBrackets, setShowInlineBrackets] = useState<boolean>(false);
   const [groupViewMode, setGroupViewMode] = useState<'matrix' | 'compact' | 'cards'>('matrix');
   const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
   const [scoreModal, setScoreModal] = useState<ScoreModalTarget | null>(null);
   const [tieBreakModal, setTieBreakModal] = useState<TieBreakModalTarget | null>(null);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   // 리그전표 실시간 수정 모달 (조 이동/제외 & 대기 회원/게스트 조에 추가)
   const [movePlayerModal, setMovePlayerModal] = useState<{
     fromGroupNo: number;
@@ -1143,6 +1148,15 @@ export function ClubLeagueBoard() {
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 shadow-2xs transition"
+              title="실시간 관전 QR 코드 및 카카오톡 링크 복사"
+            >
+              <QrCode className="w-3.5 h-3.5 text-emerald-600" />
+              <span>관전 QR</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setMemberModalOpen(true)}
               className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 shadow-2xs transition"
               title="회원 추가·삭제 및 자체 부수(1~7부·선수부·희망부) 관리"
@@ -1192,8 +1206,8 @@ export function ClubLeagueBoard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 sm:pt-4 space-y-3 sm:space-y-4">
-        {/* 4대 탭: [출석·조편성] [예선 조별리그] [상/하위부 본선] [동호회 대시보드] */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
+        {/* 5대 탭: [출석·조편성] [예선] [상/하위부 본선] [기록실] [동호회 대시보드] */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl">
           <button
             onClick={() => setMainTab('setup')}
             className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
@@ -1222,8 +1236,16 @@ export function ClubLeagueBoard() {
             <Trophy className="w-4 h-4" /> 상·하위부 본선
           </button>
           <button
-            onClick={() => setMainTab('dashboard')}
+            onClick={() => setMainTab('history')}
             className={`py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mainTab === 'history' ? 'bg-white text-emerald-700 shadow' : 'text-slate-600'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" /> 기록실
+          </button>
+          <button
+            onClick={() => setMainTab('dashboard')}
+            className={`col-span-2 sm:col-span-1 py-2.5 rounded-xl text-xs md:text-sm font-black inline-flex items-center justify-center gap-1.5 transition ${
               mainTab === 'dashboard' ? 'bg-white text-rose-700 shadow' : 'text-slate-600'
             }`}
           >
@@ -1623,6 +1645,13 @@ export function ClubLeagueBoard() {
         {mainTab === 'bracket' && renderClubSplitBracketsSection()}
 
         {/* ================================================================= */}
+        {/* TAB 4: 역대 리그 기록실 (과거 43회차+ 날짜별 예선표·입상·본선 열람) */}
+        {/* ================================================================= */}
+        {mainTab === 'history' && (
+          <ClubHistoryArchive clubSlug={clubSlug} clubName={clubName} />
+        )}
+
+        {/* ================================================================= */}
         {/* TAB 4: 우리 동호회 전용 누적 통계 대시보드 (레이더 · 랭킹 · H2H) */}
         {/* ================================================================= */}
         {mainTab === 'dashboard' && (
@@ -1702,6 +1731,14 @@ export function ClubLeagueBoard() {
           </div>
         </div>
       )}
+
+      {/* 📱 실시간 관전 QR 코드 & 카카오톡 공유 링크 모달 */}
+      <ClubShareQrModal
+        open={qrModalOpen}
+        clubName={clubName}
+        shareUrl={typeof window !== 'undefined' ? window.location.href : ''}
+        onClose={() => setQrModalOpen(false)}
+      />
 
       {/* 🎴 고스톱(화투) 순차 조 뽑기 모달 */}
       <HwatuDrawModal
