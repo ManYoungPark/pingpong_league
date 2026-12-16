@@ -7759,19 +7759,19 @@
             }
 
             if (isFull) {
-                addPointByName(upper.winner, 6, "전체 우승");
-                addPointByName(upper.runnerUp, 5, "전체 준우승");
-                upper.semiFinalists.forEach(name => addPointByName(name, 4, "전체 4강"));
+                addPointByName(upper.winner, 4, "전체 우승");
+                addPointByName(upper.runnerUp, 3, "전체 준우승");
+                upper.semiFinalists.forEach(name => addPointByName(name, 2, "전체 4강"));
             } else {
                 if (upper.winner !== '미정') {
-                    addPointByName(upper.winner, 5, "상위 우승");
-                    addPointByName(upper.runnerUp, 4, "상위 준우승");
-                    upper.semiFinalists.forEach(name => addPointByName(name, 3, "상위 4강"));
+                    addPointByName(upper.winner, 3, "상위 우승");
+                    addPointByName(upper.runnerUp, 2, "상위 준우승");
+                    upper.semiFinalists.forEach(name => addPointByName(name, 1, "상위 4강"));
                 }
 
                 if (lower.winner !== '미정') {
-                    addPointByName(lower.winner, 4, "하위 우승");
-                    addPointByName(lower.runnerUp, 3, "하위 준우승");
+                    addPointByName(lower.winner, 2, "하위 우승");
+                    addPointByName(lower.runnerUp, 1, "하위 준우승");
                     // Lower semi? If needed: lower.semiFinalists.forEach(name => addPointByName(name, 0, "하위 4강"));
                 }
             }

@@ -303,15 +303,15 @@ async function main() {
     };
 
     if (isFull) {
-      pushPlacement('club-full', '전체부', uWinner, '우승', 6);
-      pushPlacement('club-full', '전체부', uRunner, '준우승', 5);
-      uSemis.forEach((nm) => pushPlacement('club-full', '전체부', nm, '공동 3등', 4));
+      pushPlacement('club-full', '전체부', uWinner, '우승', 4);
+      pushPlacement('club-full', '전체부', uRunner, '준우승', 3);
+      uSemis.forEach((nm) => pushPlacement('club-full', '전체부', nm, '공동 3등', 2));
     } else {
-      pushPlacement('club-upper', '상위부', uWinner, '우승', 5);
-      pushPlacement('club-upper', '상위부', uRunner, '준우승', 4);
-      uSemis.forEach((nm) => pushPlacement('club-upper', '상위부', nm, '공동 3등', 3));
-      pushPlacement('club-lower', '하위부', lWinner, '우승', 4);
-      pushPlacement('club-lower', '하위부', lRunner, '준우승', 3);
+      pushPlacement('club-upper', '상위부', uWinner, '우승', 3);
+      pushPlacement('club-upper', '상위부', uRunner, '준우승', 2);
+      uSemis.forEach((nm) => pushPlacement('club-upper', '상위부', nm, '공동 3등', 1));
+      pushPlacement('club-lower', '하위부', lWinner, '우승', 2);
+      pushPlacement('club-lower', '하위부', lRunner, '준우승', 1);
     }
 
     // 4. player_board_stats 행 생성 (참가자 전원 포함 -> 출석 수 100% 정확!)

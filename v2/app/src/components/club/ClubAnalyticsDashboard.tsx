@@ -304,32 +304,32 @@ export function ClubAnalyticsDashboard({
         if (isLower) {
           if (isWin) {
             p.lowerWins++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 4, '하위 우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 2, '하위 우승');
           } else if (isRunner) {
             p.lowerRunners++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 3, '하위 준우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 1, '하위 준우승');
           }
         } else if (isFull) {
           if (isWin) {
             p.upperWins++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 6, '전체 우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 4, '전체 우승');
           } else if (isRunner) {
             p.upperRunners++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 5, '전체 준우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 3, '전체 준우승');
           } else if (isSemi) {
             p.upperSemis++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 4, '전체 4강');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 2, '전체 4강');
           }
         } else {
           if (isWin) {
             p.upperWins++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 5, '상위 우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 3, '상위 우승');
           } else if (isRunner) {
             p.upperRunners++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 4, '상위 준우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 2, '상위 준우승');
           } else if (isSemi) {
             p.upperSemis++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 3, '상위 4강');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 1, '상위 4강');
           }
         }
       });

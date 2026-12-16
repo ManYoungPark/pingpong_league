@@ -338,7 +338,7 @@ function downloadStatsCacheJS() {
 
     const analytics = dashAnalytics || buildAnalyticsFromSnapshots(snaps);
     const latestDate = snaps.length > 0 ? snaps[snaps.length - 1].metaItem.date : "";
-    const sig = `v2_${snaps.length}_${latestDate}`;
+    const sig = `v3_${snaps.length}_${latestDate}`;
     const ser = serializeDashAnalytics(analytics, sig);
 
     const jsContent =
@@ -390,7 +390,7 @@ function extractValidFridayTourneyList(rawList) {
 
     const tourneyList = Array.from(uniqueMap.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const latestDate = tourneyList.length > 0 ? String(tourneyList[tourneyList.length - 1].date) : "none";
-    const signature = `v2_${tourneyList.length}_${latestDate}`;
+    const signature = `v3_${tourneyList.length}_${latestDate}`;
     return { tourneyList, signature, remoteCacheKeys };
 }
 
@@ -930,15 +930,15 @@ function buildAnalyticsFromSnapshots(snapshots) {
         };
 
         if (isFull) {
-            if (uWinner) { addBonus(uWinner, 6, "전체 우승"); ensurePlayerObj(playersMap, uWinner, snapshotGrades).upperWins++; }
-            if (uRunner) { addBonus(uRunner, 5, "전체 준우승"); ensurePlayerObj(playersMap, uRunner, snapshotGrades).upperRunners++; }
-            uSemis.forEach(nm => { addBonus(nm, 4, "전체 4강"); ensurePlayerObj(playersMap, nm, snapshotGrades).upperSemis++; });
+            if (uWinner) { addBonus(uWinner, 4, "전체 우승"); ensurePlayerObj(playersMap, uWinner, snapshotGrades).upperWins++; }
+            if (uRunner) { addBonus(uRunner, 3, "전체 준우승"); ensurePlayerObj(playersMap, uRunner, snapshotGrades).upperRunners++; }
+            uSemis.forEach(nm => { addBonus(nm, 2, "전체 4강"); ensurePlayerObj(playersMap, nm, snapshotGrades).upperSemis++; });
         } else {
-            if (uWinner) { addBonus(uWinner, 5, "상위 우승"); ensurePlayerObj(playersMap, uWinner, snapshotGrades).upperWins++; }
-            if (uRunner) { addBonus(uRunner, 4, "상위 준우승"); ensurePlayerObj(playersMap, uRunner, snapshotGrades).upperRunners++; }
-            uSemis.forEach(nm => { addBonus(nm, 3, "상위 4강"); ensurePlayerObj(playersMap, nm, snapshotGrades).upperSemis++; });
-            if (lWinner) { addBonus(lWinner, 4, "하위 우승"); ensurePlayerObj(playersMap, lWinner, snapshotGrades).lowerWins++; }
-            if (lRunner) { addBonus(lRunner, 3, "하위 준우승"); ensurePlayerObj(playersMap, lRunner, snapshotGrades).lowerRunners++; }
+            if (uWinner) { addBonus(uWinner, 3, "상위 우승"); ensurePlayerObj(playersMap, uWinner, snapshotGrades).upperWins++; }
+            if (uRunner) { addBonus(uRunner, 2, "상위 준우승"); ensurePlayerObj(playersMap, uRunner, snapshotGrades).upperRunners++; }
+            uSemis.forEach(nm => { addBonus(nm, 1, "상위 4강"); ensurePlayerObj(playersMap, nm, snapshotGrades).upperSemis++; });
+            if (lWinner) { addBonus(lWinner, 2, "하위 우승"); ensurePlayerObj(playersMap, lWinner, snapshotGrades).lowerWins++; }
+            if (lRunner) { addBonus(lRunner, 1, "하위 준우승"); ensurePlayerObj(playersMap, lRunner, snapshotGrades).lowerRunners++; }
         }
 
         dayPointsMap.forEach((val, nm) => {
