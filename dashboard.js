@@ -709,8 +709,8 @@ function isDummyOrTestSnapshot(metaItem, fullData) {
         if (!isNaN(dt.getTime()) && dt.getDay() !== 5) return true;
     }
 
-    // 2. 2026-01-30 첫 정규 금요리그 이전에 저장된 개발/테스트용 더미 기록(01-02, 01-16) 제외
-    if (date && date < "2026-01-30") return true;
+    // 2. 2026년 정규 금요리그 이전 기록 제외 (01-16 더미는 아래 4번 규칙으로 자동 제외)
+    if (date && date < "2026-01-01") return true;
 
     // 3. 번외경기(테스트 시뮬레이션) 제외
     if (title.includes("번외경기") || title.includes("테스트") || title.includes("시뮬레이션")) return true;
