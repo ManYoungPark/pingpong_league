@@ -313,13 +313,13 @@ export function ClubAnalyticsDashboard({
         } else if (isFull) {
           if (isWin) {
             p.upperWins++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 4, '전체 우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 3, '전체 우승');
           } else if (isRunner) {
             p.upperRunners++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 3, '전체 준우승');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 2, '전체 준우승');
           } else if (isSemi) {
             p.upperSemis++;
-            addDayBonus(r.board_slug, r.match_date, r.entry_name, 2, '전체 4강');
+            addDayBonus(r.board_slug, r.match_date, r.entry_name, 1, '전체 4강');
           }
         } else {
           if (isWin) {

@@ -2237,7 +2237,7 @@
     <script src="mock_data.js"></script>
     <script src="stats_cache.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="dashboard.js?v=20261122_auto_stats"></script>
+    <script src="dashboard.js?v=20261216_max5"></script>
     <script src="qrcode.min.js"></script>
     <script src="supabase_live.js?v=20261122_auto_stats"></script>
 
@@ -3329,7 +3329,7 @@
                     <div class="dx-card-hd" style="flex-wrap:wrap; gap:8px;">
                         <div>
                             <h3 class="dx-card-title">📋 주차별 점수표 (엑셀 검토용) <span class="dx-card-sub" id="ws-meta-count"></span></h3>
-                            <div style="font-size:11px; color:#64748b; margin-top:2px;">셀에 마우스를 올리면 당일 입상 내역이 표시됩니다 · 배점: 참가(+2), 상위 우승(+3)/준우승(+2)/4강(+1), 하위 우승(+2)/준우승(+1), 전체(+4/+3/+2)</div>
+                            <div style="font-size:11px; color:#64748b; margin-top:2px;">셀에 마우스를 올리면 당일 입상 내역이 표시됩니다 · 배점: 참가(+2), 상위·전체 우승(+3)/준우승(+2)/4강(+1), 하위 우승(+2)/준우승(+1) · 주당 최대 5점</div>
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                             <input type="search" id="ws-search" class="dx-input" placeholder="선수 검색..." style="width:130px; height:32px; font-size:12px;" oninput="renderWeeklyScoreSheet()" />
@@ -7818,9 +7818,9 @@
             }
 
             if (isFull) {
-                addPointByName(upper.winner, 4, "전체 우승");
-                addPointByName(upper.runnerUp, 3, "전체 준우승");
-                upper.semiFinalists.forEach(name => addPointByName(name, 2, "전체 4강"));
+                addPointByName(upper.winner, 3, "전체 우승");
+                addPointByName(upper.runnerUp, 2, "전체 준우승");
+                upper.semiFinalists.forEach(name => addPointByName(name, 1, "전체 4강"));
             } else {
                 if (upper.winner !== '미정') {
                     addPointByName(upper.winner, 3, "상위 우승");

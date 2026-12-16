@@ -303,9 +303,9 @@ async function main() {
     };
 
     if (isFull) {
-      pushPlacement('club-full', '전체부', uWinner, '우승', 4);
-      pushPlacement('club-full', '전체부', uRunner, '준우승', 3);
-      uSemis.forEach((nm) => pushPlacement('club-full', '전체부', nm, '공동 3등', 2));
+      pushPlacement('club-full', '전체부', uWinner, '우승', 3);
+      pushPlacement('club-full', '전체부', uRunner, '준우승', 2);
+      uSemis.forEach((nm) => pushPlacement('club-full', '전체부', nm, '공동 3등', 1));
     } else {
       pushPlacement('club-upper', '상위부', uWinner, '우승', 3);
       pushPlacement('club-upper', '상위부', uRunner, '준우승', 2);
