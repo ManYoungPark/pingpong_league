@@ -3291,6 +3291,65 @@
                     </div>
                 </div>
 
+                <!-- 주차별 점수표 (엑셀 검토용) -->
+                <div class="dx-card" id="weekly-sheet-card">
+                    <style>
+                        .ws-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; }
+                        .ws-months { display:flex; flex-wrap:wrap; gap:4px; }
+                        .ws-mbtn { border:1px solid #cbd5e1; background:#fff; color:#475569; font-size:11px; font-weight:800; padding:4px 9px; border-radius:6px; cursor:pointer; }
+                        .ws-mbtn.active { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
+                        .ws-legend { display:flex; flex-wrap:wrap; gap:10px; font-size:11px; font-weight:700; color:#475569; }
+                        .ws-dot { display:inline-block; width:10px; height:10px; border-radius:3px; vertical-align:middle; margin-right:4px; border:1px solid rgba(0,0,0,0.12); }
+                        .ws-wrap { overflow:auto; max-height:540px; position:relative; }
+                        .ws-tbl { border-collapse:collapse; font-size:12px; width:max-content; min-width:100%; }
+                        .ws-tbl th, .ws-tbl td { border:1px solid #e2e8f0; padding:5px 7px; text-align:center; white-space:nowrap; }
+                        .ws-tbl thead th { position:sticky; top:0; z-index:20; background:#f1f5f9; color:#334155; font-weight:800; font-size:11px; }
+                        .ws-tbl tfoot td { position:sticky; bottom:0; z-index:20; background:#f1f5f9; color:#0f172a; font-weight:900; border-top:2px solid #cbd5e1; font-size:11px; }
+                        .ws-fix-1 { position:sticky; left:0; z-index:10; background:#fff; min-width:42px; width:42px; }
+                        .ws-fix-2 { position:sticky; left:42px; z-index:10; background:#fff; min-width:78px; width:78px; text-align:left !important; font-weight:900; color:#0f172a; }
+                        .ws-fix-3 { position:sticky; left:120px; z-index:10; background:#fff; min-width:44px; width:44px; color:#64748b; font-size:11px; }
+                        .ws-fix-4 { position:sticky; left:164px; z-index:10; background:#fff; min-width:44px; width:44px; font-weight:700; }
+                        .ws-fix-5 { position:sticky; left:208px; z-index:10; background:#eff6ff !important; color:#1e3a8a; font-weight:900; min-width:54px; width:54px; border-right:2px solid #cbd5e1 !important; }
+                        .ws-tbl thead .ws-fix-1, .ws-tbl thead .ws-fix-2, .ws-tbl thead .ws-fix-3, .ws-tbl thead .ws-fix-4, .ws-tbl thead .ws-fix-5,
+                        .ws-tbl tfoot .ws-fix-1 { z-index:30 !important; background:#f1f5f9; }
+                        .ws-tbl thead .ws-fix-5 { background:#dbeafe !important; }
+                        .ws-tbl tbody tr:nth-child(even) .ws-fix-1,
+                        .ws-tbl tbody tr:nth-child(even) .ws-fix-2,
+                        .ws-tbl tbody tr:nth-child(even) .ws-fix-3,
+                        .ws-tbl tbody tr:nth-child(even) .ws-fix-4 { background:#f8fafc; }
+                        .ws-c-win { background:#fef3c7; color:#78350f; font-weight:900; }
+                        .ws-c-ru { background:#e0f2fe; color:#0c4a6e; font-weight:800; }
+                        .ws-c-lwin { background:#d1fae5; color:#065f46; font-weight:800; }
+                        .ws-c-semi { background:#eef2ff; color:#3730a3; font-weight:700; }
+                        .ws-c-att { background:#fff; color:#475569; font-weight:600; }
+                        .ws-c-empty { color:#cbd5e1; }
+                        .ws-pname-btn { background:none; border:none; padding:0; font:inherit; color:inherit; cursor:pointer; }
+                        .ws-pname-btn:hover { color:#1d4ed8; text-decoration:underline; }
+                    </style>
+                    <div class="dx-card-hd" style="flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <h3 class="dx-card-title">📋 주차별 점수표 (엑셀 검토용) <span class="dx-card-sub" id="ws-meta-count"></span></h3>
+                            <div style="font-size:11px; color:#64748b; margin-top:2px;">셀에 마우스를 올리면 당일 입상 내역이 표시됩니다 · 배점: 참가(+2), 상위 우승(+3)/준우승(+2)/4강(+1), 하위 우승(+2)/준우승(+1), 전체(+4/+3/+2)</div>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <input type="search" id="ws-search" class="dx-input" placeholder="선수 검색..." style="width:130px; height:32px; font-size:12px;" oninput="renderWeeklyScoreSheet()" />
+                            <button type="button" class="dx-btn is-primary" style="height:32px; padding:0 12px; font-size:12px; background:#059669; border-color:#059669;" onclick="downloadWeeklyScoreCsv()">📥 엑셀(CSV) 저장</button>
+                        </div>
+                    </div>
+                    <div class="ws-bar">
+                        <div class="ws-months" id="ws-month-tabs"></div>
+                        <div class="ws-legend">
+                            <span><span class="ws-dot" style="background:#fef3c7;"></span>상위/전체 우승</span>
+                            <span><span class="ws-dot" style="background:#e0f2fe;"></span>상위/전체 준우승</span>
+                            <span><span class="ws-dot" style="background:#d1fae5;"></span>하위 우승</span>
+                            <span><span class="ws-dot" style="background:#eef2ff;"></span>4강/하위 준우승</span>
+                        </div>
+                    </div>
+                    <div class="ws-wrap" id="ws-table-container">
+                        <div class="dx-empty" style="padding:24px;">데이터 로딩 중...</div>
+                    </div>
+                </div>
+
                 <!-- 1:1 직접 비교 -->
                 <div class="dx-card">
                     <div class="dx-card-hd">

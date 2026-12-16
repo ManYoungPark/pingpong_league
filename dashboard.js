@@ -1063,6 +1063,9 @@ function renderAllDashboardViews() {
     if (selectedPlayerName) {
         selectPlayerForAnalytics(selectedPlayerName);
     }
+
+    // 5. 주차별 점수표 (엑셀 검토용 시트) 렌더링
+    renderWeeklyScoreSheet();
 }
 
 function renderRankingBarChart(canvasId, dataMap, label, colors) {
@@ -1968,4 +1971,157 @@ function toggleMobilePlayerList() {
         txt.textContent = "선수 목록 펼치기";
     }
     if (btn) btn.setAttribute("aria-expanded", isCollapsed ? "true" : "false");
+}
+
+// 📋 주차별 점수표 (엑셀 검토용 시트) 상태 및 렌더링
+let currentWeeklySheetMonth = "ALL";
+
+function setWeeklySheetMonth(ym) {
+    currentWeeklySheetMonth = ym;
+    renderWeeklyScoreSheet();
+}
+
+function getWeeklySheetModel() {
+    if (!dashAnalytics || !dashAnalytics.playersMap) return null;
+    const players = Array.from(dashAnalytics.playersMap.values()).sort(
+        (a, b) => (b.totalPoints - a.totalPoints) || (b.attendCount - a.attendCount) || a.name.localeCompare(b.name, "ko")
+    );
+    const dateSet = new Set();
+    const playerDateMap = new Map();
+    players.forEach(p => {
+        const m = new Map();
+        (p.tourneyHistory || []).forEach(h => {
+            if (!h.date) return;
+            dateSet.add(h.date);
+            m.set(h.date, h);
+        });
+        playerDateMap.set(p.name, m);
+    });
+    const allDates = Array.from(dateSet).sort((a, b) => a.localeCompare(b));
+    const months = Array.from(new Set(allDates.map(d => d.slice(0, 7)))).sort((a, b) => a.localeCompare(b));
+    const visibleDates = currentWeeklySheetMonth === "ALL"
+        ? allDates
+        : allDates.filter(d => d.startsWith(currentWeeklySheetMonth));
+    const q = (document.getElementById("ws-search")?.value || "").trim().toLowerCase();
+
+    const rows = players.map((p, idx) => {
+        const m = playerDateMap.get(p.name);
+        let periodPts = 0;
+        let periodAttend = 0;
+        visibleDates.forEach(d => {
+            const it = m?.get(d);
+            if (it) { periodPts += it.points; periodAttend++; }
+        });
+        return { p, overallRank: idx + 1, periodPts, periodAttend, dateMap: m };
+    }).filter(r => !q || r.p.name.toLowerCase().includes(q));
+
+    const dateCounts = {};
+    visibleDates.forEach(d => {
+        let cnt = 0;
+        players.forEach(p => { if (playerDateMap.get(p.name)?.has(d)) cnt++; });
+        dateCounts[d] = cnt;
+    });
+
+    return { allDates, months, visibleDates, rows, dateCounts };
+}
+
+function renderWeeklyScoreSheet() {
+    const container = document.getElementById("ws-table-container");
+    const tabsEl = document.getElementById("ws-month-tabs");
+    const metaEl = document.getElementById("ws-meta-count");
+    if (!container || !tabsEl) return;
+
+    const model = getWeeklySheetModel();
+    if (!model || model.allDates.length === 0) {
+        container.innerHTML = `<div class="dx-empty" style="padding:24px;">표시할 대회 기록이 없습니다.</div>`;
+        return;
+    }
+
+    const { allDates, months, visibleDates, rows, dateCounts } = model;
+    if (metaEl) metaEl.textContent = `${visibleDates.length}회 · ${rows.length}명`;
+
+    tabsEl.innerHTML = [
+        `<button type="button" class="ws-mbtn ${currentWeeklySheetMonth === "ALL" ? "active" : ""}" onclick="setWeeklySheetMonth('ALL')">전체 (${allDates.length}회)</button>`,
+        ...months.map(ym => `<button type="button" class="ws-mbtn ${currentWeeklySheetMonth === ym ? "active" : ""}" onclick="setWeeklySheetMonth('${ym}')">${Number(ym.slice(5))}월</button>`)
+    ].join("");
+
+    const headCols = visibleDates.map(d => `<th title="${d}">${d.slice(5)}</th>`).join("");
+    const bodyHtml = rows.map((r, idx) => {
+        const rank = currentWeeklySheetMonth === "ALL" ? r.overallRank : (idx + 1);
+        const cells = visibleDates.map(d => {
+            const it = r.dateMap?.get(d);
+            if (!it) return `<td class="ws-c-empty">·</td>`;
+            const det = it.detail || "";
+            let cls = "ws-c-att";
+            if (det.includes("전체 우승") || det.includes("상위 우승")) cls = "ws-c-win";
+            else if (det.includes("전체 준우승") || det.includes("상위 준우승")) cls = "ws-c-ru";
+            else if (det.includes("하위 우승")) cls = "ws-c-lwin";
+            else if (it.points > 2) cls = "ws-c-semi";
+            const tip = dxEsc(`${d} · ${r.p.name} · ${it.points}점 (${det}) · 당일 ${it.dayWin}승 ${it.dayLose}패`);
+            return `<td class="${cls}" title="${tip}">${it.points}</td>`;
+        }).join("");
+        const safeName = dxEsc(r.p.name);
+        const safeGrade = dxEsc(r.p.grade ? `${r.p.grade}부`.replace("부부", "부") : "-");
+        return `<tr>
+            <td class="ws-fix-1">${rank}</td>
+            <td class="ws-fix-2"><button type="button" class="ws-pname-btn" onclick="selectPlayerForAnalytics('${safeName.replace(/'/g, "\\'")}')">${safeName}</button></td>
+            <td class="ws-fix-3">${safeGrade}</td>
+            <td class="ws-fix-4">${r.periodAttend}</td>
+            <td class="ws-fix-5">${r.periodPts}</td>
+            ${cells}
+        </tr>`;
+    }).join("");
+
+    const footCols = visibleDates.map(d => `<td>${dateCounts[d] || 0}</td>`).join("");
+    container.innerHTML = `<table class="ws-tbl">
+        <thead>
+            <tr>
+                <th class="ws-fix-1">순위</th>
+                <th class="ws-fix-2">선수</th>
+                <th class="ws-fix-3">부수</th>
+                <th class="ws-fix-4">출석</th>
+                <th class="ws-fix-5">총점</th>
+                ${headCols}
+            </tr>
+        </thead>
+        <tbody>${bodyHtml}</tbody>
+        <tfoot>
+            <tr>
+                <td colspan="5" class="ws-fix-1" style="text-align:right; padding-right:10px;">날짜별 참가 인원 (명)</td>
+                ${footCols}
+            </tr>
+        </tfoot>
+    </table>`;
+}
+
+function downloadWeeklyScoreCsv() {
+    const model = getWeeklySheetModel();
+    if (!model || model.visibleDates.length === 0) return;
+    const { visibleDates, rows, dateCounts } = model;
+    const escCsv = (v) => {
+        const s = String(v ?? "");
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [];
+    lines.push(["순위", "선수", "부수", "출석", "총점", ...visibleDates].map(escCsv).join(","));
+    rows.forEach((r, idx) => {
+        const rank = currentWeeklySheetMonth === "ALL" ? r.overallRank : (idx + 1);
+        const grade = r.p.grade ? `${r.p.grade}부`.replace("부부", "부") : "";
+        const cells = visibleDates.map(d => {
+            const it = r.dateMap?.get(d);
+            return it ? it.points : "";
+        });
+        lines.push([rank, r.p.name, grade, r.periodAttend, r.periodPts, ...cells].map(escCsv).join(","));
+    });
+    lines.push(["", "날짜별 참가 인원", "", "", "", ...visibleDates.map(d => dateCounts[d] || 0)].map(escCsv).join(","));
+
+    const bom = "\uFEFF";
+    const blob = new Blob([bom + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const suffix = currentWeeklySheetMonth === "ALL" ? "전체" : currentWeeklySheetMonth;
+    a.download = `대덕밸리_주차별_점수검토표_${suffix}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
 }

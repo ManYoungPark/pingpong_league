@@ -24,6 +24,7 @@ import {
   RankingBarCanvas,
   ScoreTrendCanvas,
 } from './ClubDashboardCharts';
+import { ClubWeeklyScoreSheet } from './ClubWeeklyScoreSheet';
 
 interface ClubAnalyticsDashboardProps {
   clubSlug: string;
@@ -1330,6 +1331,17 @@ export function ClubAnalyticsDashboard({
           )}
         </div>
       </div>
+
+      {/* ================================================================= */}
+      {/* 4.5. 주차별 점수표 (엑셀 검토용 시트 + .xlsx 다운로드) */}
+      {/* ================================================================= */}
+      <ClubWeeklyScoreSheet
+        clubName={clubName}
+        players={players}
+        onSelectPlayer={(name) => {
+          setSelectedPlayerName(name);
+        }}
+      />
 
       {/* ================================================================= */}
       {/* 5. 하단 1:1 상대 전적 비교 (index.html 동일) */}
