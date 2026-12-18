@@ -270,20 +270,20 @@ function deserializeDashAnalytics(serialized) {
 }
 
 function loadPrecomputedAnalytics() {
-    // 1. localStorage에 저장된 최신 계산본 확인
+    // 1. localStorage에 저장된 최신 계산본 확인 (v5_ 이전 구버전 캐시 무시)
     try {
         const raw = localStorage.getItem(DASH_PRECOMPUTED_KEY);
         if (raw) {
             const parsed = deserializeDashAnalytics(JSON.parse(raw));
-            if (parsed && parsed.tourneyCount > 0) return parsed;
+            if (parsed && parsed.tourneyCount > 0 && String(parsed.signature || "").startsWith("v5_")) return parsed;
         }
     } catch (e) {
         console.warn("Precomputed localStorage load failed", e);
     }
-    // 2. stats_cache.js 파일에 사전 계산된 통계본이 있으면 즉시 사용 (재계산 0초)
+    // 2. stats_cache.js 파일에 사전 계산된 통계본이 있으면 즉시 사용 (v5_ 이상만)
     if (window.PRECOMPUTED_DASH_CACHE && window.PRECOMPUTED_DASH_CACHE.precomputedAnalytics) {
         const parsed = deserializeDashAnalytics(window.PRECOMPUTED_DASH_CACHE.precomputedAnalytics);
-        if (parsed && parsed.tourneyCount > 0) return parsed;
+        if (parsed && parsed.tourneyCount > 0 && String(parsed.signature || "").startsWith("v5_")) return parsed;
     }
     return null;
 }
@@ -416,6 +416,23 @@ async function initOrRenderDashboard() {
     await syncDashboardData(false);
 }
 
+function getDashboardSupabaseClient() {
+    if (window.pingpongSupabase) return window.pingpongSupabase;
+    if (window.supabase && typeof window.supabase.createClient === "function") {
+        try {
+            const sbUrl = localStorage.getItem("pingpong_sb_url") || "https://lkltfigaylemgsehkkdg.supabase.co";
+            const sbKey = localStorage.getItem("pingpong_sb_key") || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxrbHRmaWdheWxlbWdzZWhra2RnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTgwMDM2NzksImV4cCI6MjA3MzU3OTY3OX0.75jPhekoPJfsoeaTPSApbGVhq75ObzdYvYAXT_CBUak";
+            window.pingpongSupabase = window.supabase.createClient(sbUrl, sbKey, {
+                db: { schema: "pingpong" }
+            });
+            return window.pingpongSupabase;
+        } catch (e) {
+            console.warn("Dashboard Supabase init error:", e);
+        }
+    }
+    return null;
+}
+
 async function syncDashboardData(forceRefresh = false) {
     if (dashSyncInProgress) return;
     dashSyncInProgress = true;
@@ -431,17 +448,18 @@ async function syncDashboardData(forceRefresh = false) {
 
         let needsRebuild = forceRefresh;
         let sbLatestSignature = "";
+        const sb = getDashboardSupabaseClient();
 
         // [구조 0 - 초고속 Supabase DB] stats_cache 와 tournaments 최신 서명(signature)을 동시 비교!
-        if (!forceRefresh && window.pingpongSupabase) {
+        if (!forceRefresh && sb) {
             try {
                 const [cacheRes, tourneyRes] = await Promise.all([
-                    window.pingpongSupabase
+                    sb
                         .from("stats_cache")
                         .select("signature, stats_json, updated_at")
                         .eq("id", "main")
                         .maybeSingle(),
-                    window.pingpongSupabase
+                    sb
                         .from("tournaments")
                         .select("match_date, title")
                 ]);
@@ -477,9 +495,9 @@ async function syncDashboardData(forceRefresh = false) {
         }
 
         // [구조 1 - 최우선] Supabase tournaments 원본 스냅샷에서 직접 재계산 (구글 시트보다 10배 빠르고 1월~12월 최신 DB 100% 일치!)
-        if (window.pingpongSupabase) {
+        if (sb) {
             try {
-                const { data: fullRows, error: fullErr } = await window.pingpongSupabase
+                const { data: fullRows, error: fullErr } = await sb
                     .from("tournaments")
                     .select("match_date, title, full_data")
                     .order("match_date", { ascending: true });
@@ -501,7 +519,7 @@ async function syncDashboardData(forceRefresh = false) {
                         computed.updatedAt = new Date().toISOString();
                         dashAnalytics = computed;
                         savePrecomputedAnalyticsLocal(dashAnalytics, finalSig);
-                        window.pingpongSupabase.from("stats_cache").upsert({
+                        sb.from("stats_cache").upsert({
                             id: "main",
                             signature: finalSig,
                             tourney_count: dashAnalytics.tourneyCount || 0,
