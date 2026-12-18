@@ -2237,7 +2237,7 @@
     <script src="mock_data.js"></script>
     <script src="stats_cache.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="dashboard.js?v=20261218_sb_direct"></script>
+    <script src="dashboard.js?v=20261218_cap10"></script>
     <script src="qrcode.min.js"></script>
     <script src="supabase_live.js?v=20261122_auto_stats"></script>
 
@@ -3192,13 +3192,14 @@
                                     aria-label="선수 이름 검색" autocomplete="off" oninput="filterPlayerAnalyticsList()" />
                                 <div class="dx-seg is-wide" role="group" aria-label="선수 정렬 기준">
                                     <button type="button" class="dx-seg-btn active" data-sort="points" onclick="setPlayerAnalyticsSort('points')">점수순</button>
+                                    <button type="button" class="dx-seg-btn" data-sort="capped10" onclick="setPlayerAnalyticsSort('capped10')" title="월별 최대 10점 상한 적용 순위">월10상한</button>
                                     <button type="button" class="dx-seg-btn" data-sort="winrate" onclick="setPlayerAnalyticsSort('winrate')">승률순</button>
                                     <button type="button" class="dx-seg-btn" data-sort="attend" onclick="setPlayerAnalyticsSort('attend')">출석순</button>
                                     <button type="button" class="dx-seg-btn" data-sort="name" onclick="setPlayerAnalyticsSort('name')">이름순</button>
                                 </div>
                             </div>
                             <div class="dx-list-head" aria-hidden="true">
-                                <span>순위</span><span>선수</span><span class="dx-num">점수</span><span class="dx-num">출석</span><span class="dx-num">승률</span>
+                                <span>순위</span><span>선수</span><span class="dx-num" id="pa-list-pts-head">점수</span><span class="dx-num">출석</span><span class="dx-num">승률</span>
                             </div>
                             <div id="pa-player-list-container">
                                 <div id="pa-player-list" role="group" aria-label="선수 목록">

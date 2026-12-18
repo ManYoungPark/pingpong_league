@@ -87,6 +87,7 @@ interface AggregatedPlayer {
   lowerWins: number;
   lowerRunners: number;
   totalPoints: number;
+  capped10Points: number;
   winRate: number;
   setWinRate: number;
   bracketWinRate: number;
@@ -147,7 +148,7 @@ export function ClubAnalyticsDashboard({
   const [settling, setSettling] = useState(false);
 
   const [playerQuery, setPlayerQuery] = useState('');
-  const [sortMode, setSortMode] = useState<'points' | 'winrate' | 'attend' | 'name'>('points');
+  const [sortMode, setSortMode] = useState<'points' | 'capped10' | 'winrate' | 'attend' | 'name'>('points');
   const [selectedPlayerName, setSelectedPlayerName] = useState<string>('');
   const [mobileListOpen, setMobileListOpen] = useState<boolean>(false);
 
@@ -214,6 +215,7 @@ export function ClubAnalyticsDashboard({
           lowerWins: 0,
           lowerRunners: 0,
           totalPoints: 0,
+          capped10Points: 0,
           winRate: 0,
           setWinRate: 0,
           bracketWinRate: 0,
@@ -478,8 +480,19 @@ export function ClubAnalyticsDashboard({
 
     const list = Array.from(pMap.values()).map((p) => {
       const totalSets = p.setsWon + p.setsLost;
+      const monthly = new Map<string, number>();
+      p.tourneyHistory.forEach((h) => {
+        if (!h.date) return;
+        const ym = h.date.slice(0, 7);
+        monthly.set(ym, (monthly.get(ym) || 0) + h.points);
+      });
+      let capped10 = 0;
+      monthly.forEach((v) => {
+        capped10 += Math.min(v, 10);
+      });
       return {
         ...p,
+        capped10Points: capped10,
         winRate: p.played > 0 ? Math.round((p.wins / p.played) * 1000) / 10 : 0,
         setWinRate: totalSets > 0 ? Math.round((p.setsWon / totalSets) * 1000) / 10 : 0,
         bracketWinRate:
@@ -551,6 +564,13 @@ export function ClubAnalyticsDashboard({
       (p) => !q || p.name.toLowerCase().includes(q) || p.grade.toLowerCase().includes(q)
     );
     return [...filtered].sort((a, b) => {
+      if (sortMode === 'capped10')
+        return (
+          b.capped10Points - a.capped10Points ||
+          b.attendCount - a.attendCount ||
+          b.totalPoints - a.totalPoints ||
+          a.name.localeCompare(b.name, 'ko')
+        );
       if (sortMode === 'points')
         return b.totalPoints - a.totalPoints || b.winRate - a.winRate || a.name.localeCompare(b.name, 'ko');
       if (sortMode === 'winrate')
@@ -798,10 +818,11 @@ export function ClubAnalyticsDashboard({
               />
             </div>
 
-            <div className="grid grid-cols-4 bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
+            <div className="grid grid-cols-5 bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5">
               {(
                 [
                   ['points', '점수순'],
+                  ['capped10', '월10상한'],
                   ['winrate', '승률순'],
                   ['attend', '출석순'],
                   ['name', '이름순'],
@@ -811,7 +832,7 @@ export function ClubAnalyticsDashboard({
                   key={k}
                   type="button"
                   onClick={() => setSortMode(k)}
-                  className={`py-1.5 rounded-md text-[11px] font-extrabold transition ${
+                  className={`py-1.5 rounded-md text-[10.5px] font-extrabold transition ${
                     sortMode === k
                       ? 'bg-white text-blue-700 shadow-2xs'
                       : 'text-slate-500 hover:text-slate-800'
@@ -846,7 +867,7 @@ export function ClubAnalyticsDashboard({
               <div className="grid grid-cols-[24px_1fr_42px_34px_46px] gap-1 px-2.5 py-2 bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-400">
                 <span>순위</span>
                 <span>선수</span>
-                <span className="text-right">점수</span>
+                <span className="text-right">{sortMode === 'capped10' ? '상한점' : '점수'}</span>
                 <span className="text-right">출석</span>
                 <span className="text-right">승률</span>
               </div>
@@ -879,8 +900,17 @@ export function ClubAnalyticsDashboard({
                           </span>
                         )}
                       </span>
-                      <span className="text-right font-black text-slate-800 text-[11px]">
-                        {p.totalPoints}점
+                      <span
+                        className={`text-right font-black text-[11px] ${
+                          sortMode === 'capped10' ? 'text-blue-700' : 'text-slate-800'
+                        }`}
+                        title={
+                          sortMode === 'capped10'
+                            ? `월 10점 상한 ${p.capped10Points}점 (기존 ${p.totalPoints}점)`
+                            : undefined
+                        }
+                      >
+                        {sortMode === 'capped10' ? p.capped10Points : p.totalPoints}점
                       </span>
                       <span className="text-right font-semibold text-slate-400 text-[11px]">
                         {p.attendCount}회

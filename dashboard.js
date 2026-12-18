@@ -1198,10 +1198,25 @@ function renderStyledGradeBadge(grade, isLarge = false) {
     return `<span class="dx-grade${isLarge ? " is-lg" : ""}">${dxEsc(gStr)}</span>`;
 }
 
+function calcMonthlyCapped10Points(p) {
+    const monthly = new Map();
+    (p.tourneyHistory || []).forEach(h => {
+        if (!h || !h.date) return;
+        const ym = String(h.date).slice(0, 7);
+        monthly.set(ym, (monthly.get(ym) || 0) + (Number(h.points) || 0));
+    });
+    let sum = 0;
+    monthly.forEach(v => { sum += Math.min(v, 10); });
+    return sum;
+}
+
 function filterPlayerAnalyticsList() {
     if (!dashAnalytics) return;
     const listEl = document.getElementById("pa-player-list");
     if (!listEl) return;
+
+    const ptsHead = document.getElementById("pa-list-pts-head");
+    if (ptsHead) ptsHead.textContent = currentPaSort === "capped10" ? "상한점" : "점수";
 
     const query = (document.getElementById("pa-search-input")?.value || "").trim().toLowerCase();
     const players = Array.from(dashAnalytics.playersMap.values()).filter(p => {
@@ -1210,9 +1225,19 @@ function filterPlayerAnalyticsList() {
         return p.name.toLowerCase().includes(query) || gradeStr.includes(query);
     });
 
+    const capMap = new Map();
+    if (currentPaSort === "capped10") {
+        players.forEach(p => capMap.set(p.name, calcMonthlyCapped10Points(p)));
+    }
+
     players.sort((a, b) => {
         const wrA = a.matchesPlayed > 0 ? (a.matchesWon / a.matchesPlayed) : 0;
         const wrB = b.matchesPlayed > 0 ? (b.matchesWon / b.matchesPlayed) : 0;
+        if (currentPaSort === "capped10") {
+            const cA = capMap.get(a.name) || 0;
+            const cB = capMap.get(b.name) || 0;
+            return (cB - cA) || (b.attendCount - a.attendCount) || (b.totalPoints - a.totalPoints) || a.name.localeCompare(b.name, "ko");
+        }
         if (currentPaSort === "points") return (b.totalPoints - a.totalPoints) || (wrB - wrA) || a.name.localeCompare(b.name, "ko");
         if (currentPaSort === "winrate") return (wrB - wrA) || (b.matchesWon - a.matchesWon) || a.name.localeCompare(b.name, "ko");
         if (currentPaSort === "attend") return (b.attendCount - a.attendCount) || (b.totalPoints - a.totalPoints) || a.name.localeCompare(b.name, "ko");
@@ -1228,6 +1253,8 @@ function filterPlayerAnalyticsList() {
     players.forEach((p, idx) => {
         const winRate = p.matchesPlayed > 0 ? ((p.matchesWon / p.matchesPlayed) * 100).toFixed(1) : "0.0";
         const isSelected = (p.name === selectedPlayerName);
+        const displayPts = currentPaSort === "capped10" ? (capMap.get(p.name) || 0) : p.totalPoints;
+        const ptsTitle = currentPaSort === "capped10" ? `title="월 10점 상한 ${displayPts}점 (기존 ${p.totalPoints}점)"` : "";
         const row = document.createElement("button");
         row.type = "button";
         row.className = "dx-prow" + (idx < 3 ? " is-top3" : "") + (isSelected ? " is-selected" : "");
@@ -1236,7 +1263,7 @@ function filterPlayerAnalyticsList() {
         row.innerHTML = `
             <span class="dx-rk">${idx + 1}</span>
             <span class="dx-pname"><span class="dx-pname-text">${dxEsc(p.name)}</span>${renderStyledGradeBadge(p.grade, false)}</span>
-            <span class="dx-num dx-pts">${p.totalPoints}점</span>
+            <span class="dx-num dx-pts" ${ptsTitle} ${currentPaSort === "capped10" ? 'style="color:#1d4ed8;"' : ""}>${displayPts}점</span>
             <span class="dx-num dx-sub">${p.attendCount}회</span>
             <span class="dx-num"><span class="dx-wrpill ${Number(winRate) >= 50 ? "is-good" : "is-low"}">${winRate}%</span></span>
         `;
